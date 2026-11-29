@@ -95,7 +95,7 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          ./gradlew -Pkotlin.daemon.jvmargs=-Xmx3g :app:bundleModernRelease 2>&1 | tee build.log
+          ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g :app:bundleModernRelease 2>&1 | tee build.log
 
       # Shows the reason for a failed build as notes on the run summary page.
       - name: Explain build failure
