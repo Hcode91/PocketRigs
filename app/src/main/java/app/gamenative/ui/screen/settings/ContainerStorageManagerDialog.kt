@@ -611,17 +611,17 @@ fun ContainerStorageManagerTransientUi(
     }
 
     if (state.confirmShareRuntimes) {
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = state::dismissShareRuntimes,
             title = { Text(stringResource(R.string.pocketrig_slim_share_title)) },
             text = { Text(stringResource(R.string.pocketrig_slim_share_message)) },
             confirmButton = {
-                TextButton(onClick = state::shareRuntimes) {
+                RingTextButton(onClick = state::shareRuntimes) {
                     Text(stringResource(R.string.pocketrig_slim_share_button))
                 }
             },
             dismissButton = {
-                TextButton(onClick = state::dismissShareRuntimes) {
+                RingTextButton(onClick = state::dismissShareRuntimes) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -629,7 +629,7 @@ fun ContainerStorageManagerTransientUi(
     }
 
     state.slimmingMessage?.let { message ->
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = {},
             properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
             confirmButton = {},
