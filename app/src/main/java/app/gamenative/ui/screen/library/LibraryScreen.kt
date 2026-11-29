@@ -1647,33 +1647,33 @@ private fun LibraryScreenContent(
 
         // PocketRig: choose where the new game comes from.
         if (showAddSourceChooser) {
-            AlertDialog(
+            ThemedAlertDialog(
                 onDismissRequest = { showAddSourceChooser = false },
                 title = { Text(stringResource(R.string.add_custom_game_dialog_title)) },
                 text = {
                     Column {
-                        TextButton(
+                        RingTextButton(
                             onClick = {
                                 showAddSourceChooser = false
                                 browserStart = BrowserStart.ITCH
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Browse itch.io") }
-                        TextButton(
+                        RingTextButton(
                             onClick = {
                                 showAddSourceChooser = false
                                 browserStart = BrowserStart.ITCH_OWNED
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("My itch.io games") }
-                        TextButton(
+                        RingTextButton(
                             onClick = {
                                 showAddSourceChooser = false
                                 browserStart = BrowserStart.START_PAGE
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Web browser and web games") }
-                        TextButton(
+                        RingTextButton(
                             onClick = {
                                 showAddSourceChooser = false
                                 onAddFromFolderClick()
@@ -1684,7 +1684,7 @@ private fun LibraryScreenContent(
                 },
                 confirmButton = {},
                 dismissButton = {
-                    TextButton(onClick = { showAddSourceChooser = false }) {
+                    RingTextButton(onClick = { showAddSourceChooser = false }) {
                         Text(stringResource(R.string.cancel))
                     }
                 },
