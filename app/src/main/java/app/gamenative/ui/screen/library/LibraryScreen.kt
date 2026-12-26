@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
@@ -698,6 +699,7 @@ private fun LibraryScreenContent(
     // null = closed; otherwise which start point the browser opens on.
     var browserStart by remember { mutableStateOf<BrowserStart?>(null) }
     var showDosLibrary by remember { mutableStateOf(false) }
+    var showIndieGalaBundles by remember { mutableStateOf(false) }
     var dosCount by remember { mutableIntStateOf(app.gamenative.dos.DosGames.list(context).size) }
     val onAddCustomGameClick = { showAddSourceChooser = true }
 
@@ -1438,6 +1440,14 @@ private fun LibraryScreenContent(
                 }
                 }
 
+                val hasIndieGala = remember(state.currentTab, state.appInfoList) { StoreGames.isSignedIn(context, GameSource.INDIEGALA) }
+                if (state.currentTab == LibraryTab.INDIEGALA && hasIndieGala && !state.isSearching) {
+                    androidx.compose.material3.ExtendedFloatingActionButton(
+                        onClick = { showIndieGalaBundles = true },
+                        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
+                    ) { Text("Bundles") }
+                }
+
                 // Top overlay: Tab bar OR Search bar
                 if (state.isSearching) {
                     // Search overlay replaces tab bar when searching
@@ -1669,6 +1679,15 @@ private fun LibraryScreenContent(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("DOS games") }
+                        if (StoreGames.isSignedIn(context, GameSource.INDIEGALA)) {
+                            RingTextButton(
+                                onClick = {
+                                    showAddSourceChooser = false
+                                    showIndieGalaBundles = true
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("My IndieGala bundles") }
+                        }
                         RingTextButton(
                             onClick = {
                                 showAddSourceChooser = false
@@ -1691,9 +1710,19 @@ private fun LibraryScreenContent(
             app.gamenative.dos.DosLibraryDialog(onDismissRequest = { showDosLibrary = false })
         }
 
+        if (showIndieGalaBundles) {
+            IndieGalaBundlesDialog(
+                onOpenSite = {
+                    showIndieGalaBundles = false
+                    browserStart = BrowserStart.INDIEGALA_BUNDLES
+                },
+                onDismissRequest = { showIndieGalaBundles = false },
+            )
+        }
+
         browserStart?.let { start ->
             app.gamenative.itch.GameBrowserDialog(
-                startUrl = if (start == BrowserStart.ITCH) app.gamenative.itch.ITCH_WINDOWS_GAMES else null,
+                startUrl = start.url,
                 openOwned = start == BrowserStart.ITCH_OWNED,
                 onDismissRequest = { browserStart = null },
                 onInstalled = { folder -> onAddCustomGameFolder(folder.absolutePath) },
@@ -2016,7 +2045,12 @@ private fun Preview_LibraryScreenContent() {
 }
 
 /** PocketRig: where the built-in browser opens from the Add game menu. */
-private enum class BrowserStart { ITCH, ITCH_OWNED, START_PAGE }
+private enum class BrowserStart(val url: String? = null) {
+    ITCH(app.gamenative.itch.ITCH_WINDOWS_GAMES),
+    ITCH_OWNED,
+    START_PAGE,
+    INDIEGALA_BUNDLES(app.gamenative.service.indiegala.IndieGalaBundles.PAGE),
+}
 
 /** A theme's library layout; its "grid" is Steam's library grid of portrait covers. */
 private fun String?.toThemePaneType(): PaneType? = when (this?.lowercase()) {

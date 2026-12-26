@@ -115,6 +115,8 @@ object IndieGalaApi {
         .dispatcher(Dispatcher().apply { maxRequestsPerHost = IndieGalaInstaller.WORKERS })
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
+    private val direct = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
     // ── Account ──────────────────────────────────────────────────────────────
 
     @Volatile private var cached: Account? = null
@@ -147,6 +149,7 @@ object IndieGalaApi {
         file(context).delete()
         cached = null
         library = null
+        IndieGalaBundles.forget(context)
         clearWebSession()
     }
 
@@ -215,6 +218,30 @@ object IndieGalaApi {
     }
 
     // ── Requests ─────────────────────────────────────────────────────────────
+
+    /**
+     * Opens one of IndieGala's own addresses from byte [from] on. Redirects are followed here so the
+     * account's cookies go only to indiegala.com, and only over HTTPS.
+     */
+    suspend fun open(context: Context, url: String, from: Long = 0, method: String = "GET"): Response = withContext(Dispatchers.IO) {
+        val account = account(context)
+        var next = url
+        repeat(6) {
+            val address = next.toHttpUrl()
+            if (!address.isHttps) throw IOException("IndieGala pointed to an address that isn't secure")
+            val request = Request.Builder().url(address).method(method, null).header("User-Agent", AGENT)
+            if (from > 0) request.header("Range", "bytes=$from-")
+            if (address.host == "indiegala.com" || address.host.endsWith(".indiegala.com")) account?.let { request.header("Cookie", it.cookies) }
+            val response = direct.newCall(request.build()).execute()
+            if (!response.isRedirect) return@withContext response
+            next = response.use { it.header("Location")?.let(address::resolve)?.toString() } ?: throw IOException("IndieGala sent an address that can't be used")
+        }
+        throw IOException("IndieGala keeps redirecting")
+    }
+
+    /** The web view's user agent without the marks of an embedded browser, which some pages turn away. */
+    fun browserUserAgent(webView: String): String =
+        webView.replace(Regex(" Build/[^;)]*"), "").replace("; wv)", ")").replace(" Version/4.0", "")
 
     /** Fetches [url], refusing an answer longer than [limit]. Cancelling the coroutine stops the request. */
     suspend fun get(url: String, limit: Int, cookies: String? = null): IndieGalaFetched = suspendCancellableCoroutine { next ->

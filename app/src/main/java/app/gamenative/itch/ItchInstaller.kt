@@ -201,7 +201,7 @@ object ItchInstaller {
         return out
     }
 
-    private fun unzip(archive: File, dest: File, onFile: () -> Unit) {
+    internal fun unzip(archive: File, dest: File, onFile: () -> Unit) {
         ZipFile(archive).use { zip ->
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
@@ -218,7 +218,7 @@ object ItchInstaller {
         }
     }
 
-    private fun un7z(archive: File, dest: File, onFile: () -> Unit) {
+    internal fun un7z(archive: File, dest: File, onFile: () -> Unit) {
         SevenZFile.builder().setFile(archive).get().use { sz ->
             while (true) {
                 val e = sz.nextEntry ?: break
@@ -241,7 +241,7 @@ object ItchInstaller {
         }
     }
 
-    private fun untarGz(archive: File, dest: File, onFile: () -> Unit) {
+    internal fun untarGz(archive: File, dest: File, onFile: () -> Unit) {
         TarArchiveInputStream(GzipCompressorInputStream(archive.inputStream().buffered())).use { tar ->
             while (true) {
                 val e = tar.nextEntry ?: break
@@ -259,7 +259,7 @@ object ItchInstaller {
     }
 
     /** If everything unpacked into one top-level folder, move its contents up a level. */
-    private fun flattenSingleFolder(root: File) {
+    internal fun flattenSingleFolder(root: File) {
         repeat(3) {
             val children = root.listFiles()?.filter { !it.name.startsWith("__MACOSX") } ?: return
             val only = children.singleOrNull() ?: return
@@ -271,7 +271,7 @@ object ItchInstaller {
         }
     }
 
-    private fun containsExe(root: File): Boolean =
+    internal fun containsExe(root: File): Boolean =
         root.walkTopDown().maxDepth(4).any { it.isFile && it.name.endsWith(".exe", ignoreCase = true) }
 
     // ---------------- names ----------------

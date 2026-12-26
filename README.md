@@ -19,7 +19,7 @@ It's experimental. Some games run well, some need their settings changed, and so
 ## What PocketRig adds
 
 - **itch.io:** browse the site inside the app, open the games you own there, and install Windows games straight to your library.
-- **IndieGala:** sign in on IndieGala's own page and your freebies and showcase games appear in their own tab, ready to install, update and play. PocketRig checks every file, and refuses a game whose file list was changed after release.
+- **IndieGala:** sign in on IndieGala's own page and your freebies and showcase games appear in their own tab, ready to install, update and play. A Bundles button opens your bundles: Steam keys go to Steam's own page for you to confirm, and DRM-free downloads install into the tab. PocketRig checks every freebie file, and refuses a game whose file list was changed after release.
 - **DOS games:** a DOS tab with a built-in player (DOSBox Pure). Add a `.zip`, `.exe`, `.iso` or `.cue`, then play with touch controls or a controller. It has three save slots and can resume where you left off.
 - **Fast-forward:** run a game at up to 4× speed from the in-game menu. Experimental, and not for online games.
 - **Smaller containers:** see what each game's Windows setup takes up, clear caches, move games onto a shared base, and store identical runtime files once.

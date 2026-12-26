@@ -9,7 +9,12 @@ import app.gamenative.data.StoreGame
 import app.gamenative.enums.SaveLocation
 import app.gamenative.events.AndroidEvent
 import app.gamenative.service.indiegala.IndieGalaApi
+import app.gamenative.service.indiegala.IndieGalaArchive
+import app.gamenative.service.indiegala.IndieGalaBundleItem
+import app.gamenative.service.indiegala.IndieGalaBundles
+import app.gamenative.service.indiegala.IndieGalaFile
 import app.gamenative.service.indiegala.IndieGalaFiles
+import app.gamenative.service.indiegala.IndieGalaHttpException
 import app.gamenative.service.indiegala.IndieGalaInstaller
 import app.gamenative.service.indiegala.IndieGalaLoginGate
 import app.gamenative.service.indiegala.IndieGalaProduct
@@ -31,6 +36,9 @@ object IndieGalaStoreAdapter : StoreAdapter {
 
     /** What was installed, kept in the game's folder. */
     private const val RECORD = ".pocketrig-indiegala.json"
+
+    /** Bundle downloads carry no version. */
+    private const val BUNDLE_VERSION = "1"
 
     private val installer = IndieGalaInstaller()
 
@@ -63,6 +71,25 @@ object IndieGalaStoreAdapter : StoreAdapter {
             developer = product.developer.takeUnless { it.equals("freebies", ignoreCase = true) }.orEmpty(),
             metadata = product.toJson().toString(),
         )
+    } + withContext(Dispatchers.IO) { IndieGalaBundles.downloads(context) }.map { item ->
+        StoreGame(source = source.name, productId = item.productId, title = item.name, coverUrl = item.imageUrl, heroUrl = item.imageUrl)
+    }
+
+    /** The bundle download behind [game], or null for a freebie or showcase game. */
+    private suspend fun bundleItem(context: Context, game: StoreGame): IndieGalaBundleItem? {
+        if (!game.productId.startsWith(IndieGalaBundles.PREFIX)) return null
+        return withContext(Dispatchers.IO) { IndieGalaBundles.downloads(context) }.firstOrNull { it.productId == game.productId }
+            ?: error("Open ${game.title}'s bundle again to download it")
+    }
+
+    /** Runs [use] on the item's address, and once more on a fresh one when IndieGala refuses it as out of date. */
+    private suspend fun <T> withAddress(context: Context, item: IndieGalaBundleItem, use: suspend (String) -> T): T = try {
+        use(item.downloadUrl)
+    } catch (e: IndieGalaHttpException) {
+        if (e.code !in listOf(401, 403, 404, 410)) throw e
+        val fresh = IndieGalaBundles.contents(context, item.bundleId).firstOrNull { it.productId == item.productId }?.downloadUrl.orEmpty()
+        if (fresh.isEmpty()) throw e
+        use(fresh)
     }
 
     /** The game as IndieGala lists it now, or as it was last listed. */
@@ -80,7 +107,17 @@ object IndieGalaStoreAdapter : StoreAdapter {
 
     // ── Install ──────────────────────────────────────────────────────────────
 
-    override suspend fun downloadSizes(context: Context, game: StoreGame): Pair<Long, Long> = try {
+    override suspend fun downloadSizes(context: Context, game: StoreGame): Pair<Long, Long>? = bundleItem(context, game)?.let { item ->
+        withAddress(context, item) { url ->
+            IndieGalaApi.open(context, url, method = "HEAD").use { response ->
+                if (!response.isSuccessful) throw IndieGalaHttpException(response.code)
+                // The archive and what comes out of it are on the phone together for a while.
+                (response.header("Content-Length")?.toLongOrNull() ?: 0L).let { it to it * 2 }
+            }
+        }
+    } ?: freebieSizes(context, game)
+
+    private suspend fun freebieSizes(context: Context, game: StoreGame): Pair<Long, Long> = try {
         installer.plan(product(context, game)).totalBytes.let { it to it }
     } catch (e: IndieGalaUnsafeException) {
         // The install dialog has no room for a reason, and this one must not be missed.
@@ -88,9 +125,41 @@ object IndieGalaStoreAdapter : StoreAdapter {
         throw e
     }
 
-    override suspend fun latestVersion(context: Context, game: StoreGame): String? = product(context, game).liveVersion()?.version
+    override suspend fun latestVersion(context: Context, game: StoreGame): String? =
+        if (game.productId.startsWith(IndieGalaBundles.PREFIX)) null else product(context, game).liveVersion()?.version
+
+    private suspend fun installBundleItem(context: Context, item: IndieGalaBundleItem, installDir: File, progress: DownloadInfo): String {
+        Timber.tag(TAG).i("Installing ${item.name} from bundle ${item.bundleId}")
+        progress.initializeBytesDownloaded(0)
+        progress.updateStatusMessage(null)
+        var pending = 0L
+        withAddress(context, item) { url ->
+            IndieGalaArchive.install(
+                url, item.name, installDir,
+                open = { address, from -> IndieGalaApi.open(context, address, from) },
+                onTotal = { progress.setTotalExpectedBytes(it) },
+                onBytes = { count, downloaded ->
+                    pending += count
+                    if (!downloaded || pending >= IndieGalaFiles.CHUNK) {
+                        progress.updateBytesDownloaded(pending, trackSpeed = downloaded)
+                        pending = 0
+                        progress.emitProgressChange()
+                    }
+                },
+                onUnpack = { progress.updateStatusMessage("Unpacking…") },
+            )
+        }
+        withContext(Dispatchers.IO) {
+            val files = installDir.walkTopDown().filter { it.isFile }.map { IndieGalaFile(it.relativeTo(installDir).path, it.length(), "", emptyList()) }.toList()
+            File(installDir, RECORD).writeText(
+                JSONObject().put("version", BUNDLE_VERSION).put("executable", IndieGalaFiles.mainProgram(files, item.name).orEmpty()).toString(),
+            )
+        }
+        return BUNDLE_VERSION
+    }
 
     override suspend fun install(context: Context, game: StoreGame, installDir: File, progress: DownloadInfo): String {
+        bundleItem(context, game)?.let { return installBundleItem(context, it, installDir, progress) }
         val product = product(context, game)
         val plan = installer.plan(product)
         Timber.tag(TAG).i("Installing ${product.name} ${plan.version.version}: ${plan.files.size} files, ${plan.totalBytes} bytes")

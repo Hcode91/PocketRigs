@@ -211,6 +211,115 @@ class IndieGalaTest {
         assertEquals(0, outside.list()!!.size)
     }
 
+    // ── Bundles ──────────────────────────────────────────────────────────────
+
+    private val key = "ABCDE-12345-FGH67"
+
+    @Test
+    fun bundleItemsAreToldApart() {
+        fun item(raw: String, extra: String = "") = """{"raw":${JSONObject.quote(raw)}$extra}"""
+        val answer = JSONObject(
+            """{"items":[
+            ${item("bundle_item: {'id': 1, 'name': \"Bob's Game\", 'type': 'STEAM', 'app_id': '620', 'serial': '$key', 'download_url': None}")},
+            ${item("bundle_item: {'name': 'Free One', 'type': 'INDIEGALA', 'app_id': None, 'serial': None, 'download_url': 'https://content.indiegalacdn.com/a/b.zip'}")},
+            ${item("{'name': 'Hidden Key', 'type': 'STEAM', 'app_id': 400}")},
+            ${item("{'name': 'Elsewhere', 'type': 'X', 'download_url': 'https://evil.example/indiegala.com/a.exe'}")},
+            ${item("", ",\"name\":\"Plain\",\"hasKey\":true,\"key\":\"$key\"")},
+            ${item("")}]}""",
+        )
+        val items = IndieGalaBundles.parseItems("20201023", answer)
+        assertEquals(listOf("Bob's Game", "Free One", "Hidden Key", "Elsewhere", "Plain"), items.map { it.name })
+        assertEquals(listOf(key, "", "", "", key), items.map { it.steamKey })
+        assertEquals(listOf(620, null, 400, null, null), items.map { it.steamAppId })
+        assertEquals(listOf("", "https://content.indiegalacdn.com/a/b.zip", "", "", ""), items.map { it.downloadUrl })
+        assertEquals(listOf(true, false, true, false, true), items.map { it.isSteam })
+        assertFalse("a key must never reach a log", items.toString().contains(key))
+        assertThrows(IndieGalaPageException::class.java) { IndieGalaBundles.parseItems("x", JSONObject("{}")) }
+    }
+
+    @Test
+    fun anUnreadableBundlePageIsNotAnEmptyAccount() {
+        assertEquals(listOf(IndieGalaBundle("20201023", "Hump Day")), IndieGalaBundles.parseList(JSONObject("""{"known":true,"bundles":[{"id":"20201023","name":"Hump Day"},{"id":"a/../b","name":"x"}]}""")))
+        assertEquals(0, IndieGalaBundles.parseList(JSONObject("""{"known":true,"bundles":[]}""")).size)
+        assertThrows(IndieGalaPageException::class.java) { IndieGalaBundles.parseList(JSONObject("""{"error":"x"}""")) }
+        assertThrows(IndieGalaPageException::class.java) { IndieGalaBundles.parseList(JSONObject("""{"known":true,"locked":true}""")) }
+    }
+
+    @Test
+    fun onlyIndieGalasOwnAddressesAreUsed() {
+        assertEquals("https://www.indiegala.com/x", IndieGalaBundles.ownUrl("/x"))
+        assertEquals("https://content.indiegalacdn.com/x", IndieGalaBundles.ownUrl("//content.indiegalacdn.com/x"))
+        for (bad in listOf("http://www.indiegala.com/x", "https://notindiegala.com/x", "https://indiegala.com.evil.example/", "https://indiegala.com@evil.example/", "javascript:1", "", "//evil.example")) {
+            assertNull(bad, IndieGalaBundles.ownUrl(bad))
+        }
+    }
+
+    private fun zip(vararg files: Pair<String, ByteArray>): ByteArray = java.io.ByteArrayOutputStream().also { out ->
+        java.util.zip.ZipOutputStream(out).use { zip ->
+            for ((name, data) in files) { zip.putNextEntry(java.util.zip.ZipEntry(name)); zip.write(data); zip.closeEntry() }
+        }
+    }.toByteArray()
+
+    private fun installArchive(data: ByteArray, dir: File, ranges: Boolean = true, froms: MutableList<Long> = ArrayList()): Long {
+        var bytes = 0L
+        runBlocking {
+            IndieGalaArchive.install(
+                "https://www.indiegala.com/f", "My Game!", dir,
+                open = { url, from ->
+                    froms += from
+                    val part = ranges && from in 1 until data.size
+                    val done = ranges && from == data.size.toLong()
+                    okhttp3.Response.Builder().request(okhttp3.Request.Builder().url(url).build()).protocol(okhttp3.Protocol.HTTP_1_1).message("")
+                        .code(if (done) 416 else if (part) 206 else 200)
+                        .apply { if (part) header("Content-Range", "bytes $from-${data.size - 1}/${data.size}") else if (done) header("Content-Range", "bytes */${data.size}") }
+                        .body(okhttp3.ResponseBody.create(null, if (done) ByteArray(0) else if (part) data.copyOfRange(from.toInt(), data.size) else data)).build()
+                },
+                onTotal = { assertEquals(data.size.toLong(), it) }, onBytes = { n, _ -> bytes += n }, onUnpack = {},
+            )
+        }
+        return bytes
+    }
+
+    @Test
+    fun aBundleDownloadIsContinuedAndUnpacked() {
+        val data = zip("My Game/game.exe" to big, "My Game/data/a.txt" to byteArrayOf(1))
+        for ((ranges, held) in listOf(true to 1000, true to data.size, false to 1000, true to 0)) {
+            val dir = folder.newFolder("bundle-$ranges-$held")
+            File(dir, ".pocketrig-download").writeBytes(data.copyOf(held))
+            val froms = ArrayList<Long>()
+            assertEquals(data.size.toLong(), installArchive(data, dir, ranges, froms))
+            assertEquals(listOf(held.toLong()), froms)
+            assertArrayEquals(big, File(dir, "game.exe").readBytes())
+            assertEquals(setOf("game.exe", "data"), dir.list()!!.toSet())
+        }
+        val single = folder.newFolder("single")
+        installArchive("MZ program".toByteArray(), single)
+        assertEquals(listOf("My Game.exe"), single.list()!!.toList())
+    }
+
+    @Test
+    fun aBundleDownloadThatIsNoGameIsRefusedAndLeavesNothing() {
+        val outside = File(folder.root, "evil.exe")
+        for ((name, data) in mapOf(
+            "page" to "<html>sign in</html>".toByteArray(), "rar" to "Rar!....".toByteArray(),
+            "noprogram" to zip("readme.txt" to byteArrayOf(1)), "escape" to zip("../../evil.exe" to byteArrayOf(1)),
+        )) {
+            val dir = folder.newFolder(name)
+            assertThrows(name, IOException::class.java) { installArchive(data, dir) }
+            assertEquals(name, 0, dir.list()!!.size)
+        }
+        assertFalse(outside.exists())
+    }
+
+    /** Writes the page scripts out for tools that try them in a browser. */
+    @Test
+    fun exportPageScripts() {
+        val target = System.getenv("INDIEGALA_SCRIPTS")
+        assumeTrue(target != null)
+        File(target, "list.js").writeText(IndieGalaBundles.LIST_SCRIPT)
+        File(target, "contents.js").writeText(IndieGalaBundles.contentsScript("20201023"))
+    }
+
     /** Against IndieGala itself: INDIEGALA_LIVE names a folder to install a real freebie into. */
     @Test
     fun liveInstall() = runBlocking {

@@ -32,9 +32,7 @@ class IndieGalaLoginActivity : ComponentActivity() {
                     url = IndieGalaApi.LOGIN_URL,
                     onDismissRequest = { close(null) },
                     onWebViewCreated = { web ->
-                        // Without the marks of an embedded browser, which some sign-in pages turn away.
-                        web.settings.userAgentString = web.settings.userAgentString
-                            .replace(Regex(" Build/[^;)]*"), "").replace("; wv)", ")").replace(" Version/4.0", "")
+                        web.settings.userAgentString = IndieGalaApi.browserUserAgent(web.settings.userAgentString)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
                     },
                 )
