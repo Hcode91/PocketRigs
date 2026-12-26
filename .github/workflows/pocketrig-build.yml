@@ -101,6 +101,10 @@ jobs:
           cp /tmp/core/dosbox_pure_libretro_android.so app/src/main/jniLibs/arm64-v8a/libdosbox_pure_libretro_android.so
           ls -la app/src/main/jniLibs/arm64-v8a/libdosbox_pure_libretro_android.so
 
+      # The app says PocketRig instead of GameNative (its name, not GameNative's own services).
+      - name: Apply PocketRig's name
+        run: python3 tools/pocketrig-branding.py
+
       - name: Build
         run: |
           set -o pipefail
