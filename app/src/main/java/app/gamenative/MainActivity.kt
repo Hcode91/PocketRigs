@@ -28,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.lifecycleScope
+import app.gamenative.ui.component.LastInput
+import app.gamenative.html5.host.PAUSE_MEDIA_JS
+import app.gamenative.html5.host.RESUME_MEDIA_JS
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
@@ -35,6 +38,7 @@ import coil.intercept.Interceptor
 import coil.request.CachePolicy
 import app.gamenative.BuildConfig
 import app.gamenative.PrefManager
+import app.gamenative.billing.Membership
 import app.gamenative.events.AndroidEvent
 import app.gamenative.mods.NexusAuthManager
 import app.gamenative.mods.NexusDownloadLinkInbox
@@ -47,6 +51,7 @@ import app.gamenative.service.gog.GOGService
 import app.gamenative.service.epic.EpicService
 import app.gamenative.ui.PluviaMain
 import app.gamenative.ui.trackAiDebug
+import app.gamenative.ui.trackMembershipPrompt
 import app.gamenative.ui.enums.Orientation
 import app.gamenative.ui.screen.support.SupportSession
 import app.gamenative.ui.util.LocalSnackbarHostController
@@ -56,6 +61,8 @@ import app.gamenative.data.GameSource
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.IconDecoder
+import app.gamenative.service.cloud.PendingSaveUploads
+import app.gamenative.service.cloud.SaveUploadService
 import app.gamenative.utils.IntentLaunchManager
 import app.gamenative.utils.LauncherOrientation
 import app.gamenative.utils.LocaleHelper
@@ -64,6 +71,7 @@ import com.posthog.PostHog
 import com.skydoves.landscapist.coil.LocalCoilImageLoader
 import com.winlator.core.AppUtils
 import com.winlator.inputcontrols.ControllerManager
+import com.winlator.inputcontrols.ExternalController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -80,6 +88,8 @@ import timber.log.Timber
 class MainActivity : ComponentActivity() {
     companion object {
         private val nxmIntentMutex = Mutex()
+
+        private const val IMAGE_LOAD_PARALLELISM = 16
 
         private var totalIndex = 0
 
@@ -193,6 +203,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onInputDeviceRemoved(deviceId: Int) {
             ControllerManager.getInstance().onDeviceDisconnected(deviceId)
+            ExternalController.forgetDevice(deviceId)
         }
 
         override fun onInputDeviceChanged(deviceId: Int) {
@@ -250,7 +261,7 @@ class MainActivity : ComponentActivity() {
         LauncherOrientation.applyStored(this)
 
         // stale keepAlive from a prior crash/swipe — no container is actually running
-        if (SteamService.keepAlive && PluviaApp.xEnvironment == null) {
+        if (SteamService.keepAlive && PluviaApp.xEnvironment == null && PluviaApp.activeWebView == null) {
             Timber.w("onCreate: clearing stale keepAlive — no container running")
             PluviaApp.shutdownEnvironment()
         }
@@ -266,6 +277,8 @@ class MainActivity : ComponentActivity() {
         ContainerUtils.setContainerDefaults(applicationContext)
 
         handleLaunchIntent(intent)
+
+        SaveUploadService.resume(this)
 
         // Prevent device from sleeping while app is open
         AppUtils.keepScreenOn(this)
@@ -310,6 +323,9 @@ class MainActivity : ComponentActivity() {
                     .memoryCache(memoryCache)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .diskCache(diskCache)
+                    // Coil's default is Dispatchers.IO itself: a library full of slow image downloads took all
+                    // 64 of its threads, and every other IO call in the app waited behind them.
+                    .dispatcher(Dispatchers.IO.limitedParallelism(IMAGE_LOAD_PARALLELISM))
                     .components {
                         // serve cached images when device has no internet
                         add(Interceptor { chain ->
@@ -369,6 +385,15 @@ class MainActivity : ComponentActivity() {
             } else if (token.isNotEmpty()) {
                 Timber.w("[IntentLaunch]: Rejecting discord-linked token with mismatched state")
             }
+            return
+        }
+        if (intent.action == Intent.ACTION_VIEW &&
+            intent.data?.scheme.equals("gamenative", ignoreCase = true) &&
+            intent.data?.host.equals("membership", ignoreCase = true)
+        ) {
+            setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+            trackMembershipPrompt("membership_prompt_clicked", "link")
+            Membership.plansRequested.value = true
             return
         }
         if (intent.action == ACTION_OPEN_SUPPORT) {
@@ -519,18 +544,20 @@ class MainActivity : ComponentActivity() {
             isChangingConfigurations,
         )
 
-        if (SteamService.isConnected && !SteamService.isLoggedIn && !isChangingConfigurations && !SteamService.keepAlive) {
+        if (SteamService.isConnected && !SteamService.isLoggedIn && !isChangingConfigurations && !SteamService.keepAlive &&
+            !PendingSaveUploads.has(GameSource.STEAM)
+        ) {
             Timber.i("Stopping Steam Service")
             SteamService.stop()
         }
 
-        if (GOGService.isRunning && !isChangingConfigurations) {
+        // A download or sync outlives the activity, as it does when the task is removed.
+        if (GOGService.isRunning && !isChangingConfigurations && !GOGService.hasActiveOperations()) {
             Timber.i("Stopping GOG Service")
             GOGService.stop()
         }
 
-        // Stop EpicService when app is destroyed (unless config change)
-        if (EpicService.isRunning && !isChangingConfigurations) {
+        if (EpicService.isRunning && !isChangingConfigurations && !EpicService.hasActiveOperations()) {
             Timber.i("Stopping EpicService - app destroyed")
             EpicService.stop()
         }
@@ -542,7 +569,7 @@ class MainActivity : ComponentActivity() {
             Timber.d("Skipping game %s because suspend policy state is not initialized", action)
             return false
         }
-        if (PluviaApp.xEnvironment == null) {
+        if (PluviaApp.xEnvironment == null && PluviaApp.activeWebView == null) {
             Timber.d("Skipping game %s because xEnvironment is not ready", action)
             return false
         }
@@ -582,6 +609,12 @@ class MainActivity : ComponentActivity() {
                 }
                 else -> {
                     PluviaApp.xEnvironment?.onResume()
+                    // RESUME_MEDIA_JS needs live JS, so it MUST follow webView.onResume().
+                    PluviaApp.activeWebView?.let { webView ->
+                        runCatching { webView.onResume() }.onFailure { Timber.w(it, "webView.onResume failed") }
+                        webView.evaluateJavascript(RESUME_MEDIA_JS, null)
+                        SteamService.onGameProcessesResumed()
+                    }
                     Timber.d("Game resumed")
                 }
             }
@@ -620,6 +653,13 @@ class MainActivity : ComponentActivity() {
                 }
                 else -> {
                     PluviaApp.xEnvironment?.onPause()
+                    // suspend audio BEFORE freezing the renderer: webView.onPause() doesn't stop AudioContext/<audio>,
+                    // and once frozen evaluateJavascript can't run, so BGM would keep playing with the display off.
+                    PluviaApp.activeWebView?.let { webView ->
+                        webView.evaluateJavascript(PAUSE_MEDIA_JS, null)
+                        runCatching { webView.onPause() }.onFailure { Timber.w(it, "webView.onPause failed") }
+                        SteamService.onGameProcessesSuspended()
+                    }
                     if (PluviaApp.isManualSuspendMode()) {
                         PluviaApp.isOverlayPaused = true
                         Timber.d("Game paused due to app backgrounded (manual resume required)")
@@ -712,6 +752,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Log.d("MainActivity$index", "dispatchKeyEvent(${event.keyCode}):\n$event")
+        LastInput.onKey(event)
 
         var eventDispatched = PluviaApp.events.emit(AndroidEvent.KeyEvent(event)) { keyEvent ->
             keyEvent.any { it }
@@ -742,12 +783,18 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent?): Boolean {
         // Log.d("MainActivity$index", "dispatchGenericMotionEvent(${ev?.deviceId}:${ev?.device?.name}):\n$ev")
+        ev?.let(LastInput::onMotion)
 
         val eventDispatched = PluviaApp.events.emit(AndroidEvent.MotionEvent(ev)) { event ->
             event.any { it }
         } == true
 
         return if (!eventDispatched) super.dispatchGenericMotionEvent(ev) else true
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        ev?.let(LastInput::onMotion)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -883,16 +930,17 @@ class MainActivity : ComponentActivity() {
 
         val nearest = distances.minBy { it.second }
 
+        val current = requestedOrientation
         // set the requested orientation to the nearest if it is not already as long as it is nearer than what is currently set
         val currentOrientationDist = distances
-            .firstOrNull { it.first.activityInfoValue == requestedOrientation }
+            .firstOrNull { it.first.activityInfoValue == current }
             ?.second
             ?: Int.MAX_VALUE
 
-        if (requestedOrientation != nearest.first.activityInfoValue && currentOrientationDist > nearest.second) {
+        if (current != nearest.first.activityInfoValue && currentOrientationDist > nearest.second) {
             Timber.d(
                 "$adjustedOrientation => currentOrientation(" +
-                    "${Orientation.fromActivityInfoValue(requestedOrientation)}) " +
+                    "${Orientation.fromActivityInfoValue(current)}) " +
                     "!= nearestOrientation(${nearest.first}) && " +
                     "currentDistance($currentOrientationDist) > nearestDistance(${nearest.second})",
             )

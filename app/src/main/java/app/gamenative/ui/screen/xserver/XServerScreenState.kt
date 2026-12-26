@@ -1,12 +1,15 @@
 package app.gamenative.ui.screen.xserver
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.data.ShooterModeConfig
 import app.gamenative.externaldisplay.SwapInputOverlayView
@@ -60,6 +63,8 @@ internal class XServerScreenState(container: Container, context: Context) {
     var debugGestureName by mutableStateOf("")
     var debugGestureKey by mutableIntStateOf(0)
     var keyboardRequestedFromOverlay by mutableStateOf(false)
+    /** Y, in the game view's own coordinates, of the last touch: how far the landscape view lifts for the keyboard. */
+    var lastTouchY by mutableIntStateOf(0)
     var shouldForceResumeOnMenuClose by mutableStateOf(false)
     var showQuickMenu by mutableStateOf(false)
     var quickMenuToolsVisible by mutableStateOf(false)
@@ -74,7 +79,7 @@ internal class XServerScreenState(container: Container, context: Context) {
     var hasInternalTouchpad by mutableStateOf(false)
     var hasUpdatedScreenGamepad by mutableStateOf(false)
     var isPerformanceHudEnabled by mutableStateOf(PrefManager.showFps)
-    var detectedMaxRefreshRateHz by mutableIntStateOf(detectMaxRefreshRateHz(context, null))
+    var detectedMaxRefreshRateHz by mutableIntStateOf(detectRefreshRateHz(context, null))
     var performanceHudConfig by mutableStateOf(loadPerformanceHudConfig())
     var performanceHudView by mutableStateOf<PerformanceHudView?>(null)
     var performanceHudHost by mutableStateOf<FrameLayout?>(null)
@@ -84,6 +89,33 @@ internal class XServerScreenState(container: Container, context: Context) {
     var performanceHudTouchDownRawY by mutableStateOf(0f)
     var performanceHudDragOffsetX by mutableStateOf(0f)
     var performanceHudDragOffsetY by mutableStateOf(0f)
+
+    // Called on every motion event while capture is off: one request at a time, on a Handler, as a detached view may never run it.
+    private val pointerCaptureHandler = Handler(Looper.getMainLooper())
+    private var pointerCaptureRequestPending = false
+
+    fun tryCapturePointer(container: Container): Boolean {
+        if (showElementEditor || keepPausedForEditor || showQuickMenu || isEditMode || container.isTouchscreenMode) {
+            return false
+        }
+        if (!pointerCaptureRequestPending) {
+            pointerCaptureRequestPending = true
+            pointerCaptureHandler.postDelayed({
+                pointerCaptureRequestPending = false
+                val view = PluviaApp.touchpadView
+                if (view != null) {
+                    view.requestFocus()
+                    view.requestPointerCapture()
+                }
+            }, 100)
+        }
+        return true
+    }
+
+    fun cancelPointerCaptureRequest() {
+        pointerCaptureHandler.removeCallbacksAndMessages(null)
+        pointerCaptureRequestPending = false
+    }
 }
 
 internal fun loadPerformanceHudConfig(): PerformanceHudConfig {
@@ -99,6 +131,7 @@ internal fun loadPerformanceHudConfig(): PerformanceHudConfig {
         showClockTime = PrefManager.performanceHudShowClockTime,
         showCpuTemperature = PrefManager.performanceHudShowCpuTemperature,
         showGpuTemperature = PrefManager.performanceHudShowGpuTemperature,
+        showBottleneck = PrefManager.performanceHudShowBottleneck,
         showFrameRateGraph = PrefManager.performanceHudShowFrameRateGraph,
         showCpuUsageGraph = PrefManager.performanceHudShowCpuUsageGraph,
         showGpuUsageGraph = PrefManager.performanceHudShowGpuUsageGraph,
@@ -121,6 +154,7 @@ internal fun persistPerformanceHudConfig(config: PerformanceHudConfig) {
     PrefManager.performanceHudShowClockTime = config.showClockTime
     PrefManager.performanceHudShowCpuTemperature = config.showCpuTemperature
     PrefManager.performanceHudShowGpuTemperature = config.showGpuTemperature
+    PrefManager.performanceHudShowBottleneck = config.showBottleneck
     PrefManager.performanceHudShowFrameRateGraph = config.showFrameRateGraph
     PrefManager.performanceHudShowCpuUsageGraph = config.showCpuUsageGraph
     PrefManager.performanceHudShowGpuUsageGraph = config.showGpuUsageGraph

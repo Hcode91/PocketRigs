@@ -32,7 +32,7 @@ class PhysicalControllerHandler(
     private val onRadialMenuButtonStateChanged: ((Boolean, Boolean) -> Unit)? = null,
     private val onRadialMenuVectorChanged: ((Float, Float) -> Unit)? = null,
     private val onGyroModifierChanged: ((Any, Boolean) -> Unit)? = null,
-    private val gyroStickMixer: ((Binding, Boolean, Float, Int) -> Float)? = null,
+    private val gyroStickMixer: GyroStickMixer? = null,
     private val onMouseMovementChanged: ((Any, Boolean) -> Unit)? = null,
     private val gamepadStateSender: (GamepadState?) -> Unit = { state ->
         xServer?.winHandler?.let { winHandler ->
@@ -49,10 +49,44 @@ class PhysicalControllerHandler(
         val binding: Binding,
     )
 
+    // Not a function type: that would box the floats on every stick event.
+    fun interface GyroStickMixer {
+        fun mix(binding: Binding, isDown: Boolean, offset: Float, sourceKeyCode: Int): Float
+    }
+
+    private class BindingCacheEntry(
+        val controller: ExternalController,
+        val bindingsVersion: Int,
+        val bindings: Map<Int, ExternalControllerBinding>,
+        deviceId: Int,
+    ) {
+        val positiveAxisSources = Array(JOYSTICK_AXES.size) {
+            PhysicalInputSource(deviceId, ExternalControllerBinding.getKeyCodeForAxis(JOYSTICK_AXES[it], 1.toByte()))
+        }
+        val negativeAxisSources = Array(JOYSTICK_AXES.size) {
+            PhysicalInputSource(deviceId, ExternalControllerBinding.getKeyCodeForAxis(JOYSTICK_AXES[it], (-1).toByte()))
+        }
+        val leftTriggerSource = PhysicalInputSource(deviceId, KeyEvent.KEYCODE_BUTTON_L2)
+        val rightTriggerSource = PhysicalInputSource(deviceId, KeyEvent.KEYCODE_BUTTON_R2)
+    }
+
     companion object {
         private const val SCROLL_REPEAT_INTERVAL_MS = 90L
         private const val UNKNOWN_DEVICE_ID = -1
         private const val SEQUENCE_PRESS_MS = 80L
+
+        // Hysteresis for triggers bound to keys/buttons; analog bindings follow any pull.
+        private const val TRIGGER_PRESS_THRESHOLD = 0.05f
+        private const val TRIGGER_RELEASE_THRESHOLD = 0.03f
+
+        private val JOYSTICK_AXES = intArrayOf(
+            MotionEvent.AXIS_X,
+            MotionEvent.AXIS_Y,
+            MotionEvent.AXIS_Z,
+            MotionEvent.AXIS_RZ,
+            MotionEvent.AXIS_HAT_X,
+            MotionEvent.AXIS_HAT_Y,
+        )
     }
 
     private val TAG = "gncontrol"
@@ -65,9 +99,16 @@ class PhysicalControllerHandler(
     private var scrollRepeatTimer: Timer? = null
     private val scrollRepeatLock = Any()
     private val activeScrollBindings = mutableSetOf<Binding>()
+
+    private val joystickValues = FloatArray(JOYSTICK_AXES.size)
+
+    // Per device: getControllerBinding() is a linear scan, and every motion event looks up all stick and trigger directions.
+    private val bindingCache = mutableMapOf<Int, BindingCacheEntry>()
+
     // track which axis keycodes are currently "pressed" so we only release on actual transitions.
     // accessed only from main thread (MotionEvent dispatch + Compose lifecycle), no sync needed.
-    private val activeAxisBindings = mutableSetOf<PhysicalInputSource>()
+    // Held stick/hat directions and the binding each pressed, so a release matches the press.
+    private val activeAxisBindings = mutableMapOf<PhysicalInputSource, BindingCombo>()
     private val activeButtonBindings = mutableMapOf<PhysicalInputSource, BindingCombo>()
     private val activeTriggerBindings = mutableMapOf<PhysicalInputSource, BindingCombo>()
     private val activeSequenceTriggerBindings = mutableSetOf<PhysicalInputSource>()
@@ -82,27 +123,37 @@ class PhysicalControllerHandler(
     private var radialMenuOpenerKeyCode = KeyEvent.KEYCODE_UNKNOWN
     private var radialMenuOpenerDeviceId = UNKNOWN_DEVICE_ID
 
+    // Same lookup result as getControllerBinding(); rebuilt when the controller or its bindings change.
+    private fun bindingCacheEntry(controller: ExternalController, deviceId: Int): BindingCacheEntry {
+        val version = controller.controllerBindingsVersion
+        val entry = bindingCache[deviceId]
+        if (entry != null && entry.controller === controller && entry.bindingsVersion == version) return entry
+        val count = controller.controllerBindingCount
+        val bindings = HashMap<Int, ExternalControllerBinding>(count)
+        for (i in 0 until count) {
+            val binding = controller.getControllerBindingAt(i)
+            bindings.putIfAbsent(binding.keyCodeForAxis, binding)
+        }
+        return BindingCacheEntry(controller, version, bindings, deviceId).also { bindingCache[deviceId] = it }
+    }
+
     private fun releaseActiveAxes(
         exceptSource: PhysicalInputSource? = null,
         deviceId: Int? = null,
     ) {
-        for (source in activeAxisBindings.toList()) {
+        for ((source, bindingCombo) in activeAxisBindings.toList()) {
             if (source == exceptSource || (deviceId != null && source.deviceId != deviceId)) continue
             activeAxisBindings.remove(source)
-            val controller = profile?.getController(source.deviceId) ?: continue
-            controller.getControllerBinding(source.keyCode)
-                ?.takeIf { Binding.OPEN_RADIAL_MENU !in it.bindingCombo.bindings }
-                ?.let {
-                    handleInputEvent(
-                        it.bindingCombo,
-                        false,
-                        0f,
-                        fromMotion = true,
-                        sourceKeyCode = source.keyCode,
-                        sourceDeviceId = source.deviceId,
-                        sourceController = controller,
-                    )
-                }
+            if (Binding.OPEN_RADIAL_MENU in bindingCombo.bindings) continue
+            handleInputEvent(
+                bindingCombo,
+                false,
+                0f,
+                fromMotion = true,
+                sourceKeyCode = source.keyCode,
+                sourceDeviceId = source.deviceId,
+                sourceController = profile?.getController(source.deviceId),
+            )
         }
     }
 
@@ -142,6 +193,7 @@ class PhysicalControllerHandler(
         closeRadialMenuIfOpen(commit = false)
         activeSequenceTriggerBindings.clear()
         sendGamepadState()
+        bindingCache.clear()
         this.profile = profile
         ExternalController.setStickTuning(profile, this)
         Log.d(TAG, "PhysicalControllerHandler: Profile set to ${profile?.name}")
@@ -166,6 +218,7 @@ class PhysicalControllerHandler(
     }
 
     fun onInputDeviceRemoved(deviceId: Int) {
+        bindingCache.remove(deviceId)
         cancelActiveSequences()
         releaseActiveBindings(activeButtonBindings, deviceId)
         releaseActiveBindings(activeTriggerBindings, deviceId, fromMotion = true)
@@ -295,15 +348,15 @@ class PhysicalControllerHandler(
                     }
                     return true
                 }
+                val cache = bindingCacheEntry(controller, event.deviceId)
 
                 // Process trigger buttons (L2/R2)
-                var controllerBinding = controller.getControllerBinding(KeyEvent.KEYCODE_BUTTON_L2)
+                var controllerBinding = cache.bindings[KeyEvent.KEYCODE_BUTTON_L2]
                 if (controllerBinding != null) {
                     handleTriggerBinding(
-                        KeyEvent.KEYCODE_BUTTON_L2,
+                        cache.leftTriggerSource,
                         controllerBinding.binding,
                         controllerBinding.bindingCombo,
-                        controller.state.triggerL > 0f,
                         controller.state.triggerL,
                         fromMotion = true,
                         sourceKeyCode = KeyEvent.KEYCODE_BUTTON_L2,
@@ -316,13 +369,12 @@ class PhysicalControllerHandler(
                     }
                 }
 
-                controllerBinding = controller.getControllerBinding(KeyEvent.KEYCODE_BUTTON_R2)
+                controllerBinding = cache.bindings[KeyEvent.KEYCODE_BUTTON_R2]
                 if (controllerBinding != null) {
                     handleTriggerBinding(
-                        KeyEvent.KEYCODE_BUTTON_R2,
+                        cache.rightTriggerSource,
                         controllerBinding.binding,
                         controllerBinding.bindingCombo,
-                        controller.state.triggerR > 0f,
                         controller.state.triggerR,
                         fromMotion = true,
                         sourceKeyCode = KeyEvent.KEYCODE_BUTTON_R2,
@@ -336,7 +388,7 @@ class PhysicalControllerHandler(
                 }
 
                 // Process analog stick input
-                processJoystickInput(controller, event.deviceId)
+                processJoystickInput(controller, cache)
 
                 sendGamepadState()
                 return true
@@ -358,22 +410,25 @@ class PhysicalControllerHandler(
             mouseMoveTimer = Timer()
             mouseMoveTimer?.schedule(object : TimerTask() {
                 override fun run() {
+                    val deltaX: Int
+                    val deltaY: Int
                     synchronized(mouseMoveLock) {
                         // Tuning already applies the user's chosen deadzone. Preserve sub-pixel input
                         // across ticks instead of silently discarding low-sensitivity movement.
                         if (mouseMoveOffset.x == 0f) mouseMoveRemainder.x = 0f
                         if (mouseMoveOffset.y == 0f) mouseMoveRemainder.y = 0f
-                        if (mouseMoveOffset.x == 0f && mouseMoveOffset.y == 0f) return@synchronized
+                        if (mouseMoveOffset.x == 0f && mouseMoveOffset.y == 0f) return
                         // Look up cursor speed dynamically so it updates when profile changes
                         val cursorSpeed = profile?.cursorSpeed ?: ControlsProfile.DEFAULT_CURSOR_SPEED
                         val scaledX = mouseMoveOffset.x * 10 * cursorSpeed + mouseMoveRemainder.x
                         val scaledY = mouseMoveOffset.y * 10 * cursorSpeed + mouseMoveRemainder.y
-                        val deltaX = scaledX.toInt()
-                        val deltaY = scaledY.toInt()
+                        deltaX = scaledX.toInt()
+                        deltaY = scaledY.toInt()
                         mouseMoveRemainder.set(scaledX - deltaX, scaledY - deltaY)
-                        if (deltaX != 0 || deltaY != 0) {
-                            xServer?.injectPointerMoveDelta(deltaX, deltaY)
-                        }
+                    }
+                    // X11 event delivery can block on a client socket. Do not hold the input-state lock.
+                    if (deltaX != 0 || deltaY != 0) {
+                        xServer?.injectPointerMoveDelta(deltaX, deltaY)
                     }
                 }
             }, 0, 1000 / 60)
@@ -488,120 +543,121 @@ class PhysicalControllerHandler(
     }
 
     /**
-     * Process analog stick input and apply bindings.
+     * Process analog stick and d-pad hat input: a direction presses once, only its analog members follow the
+     * value while held, and it releases when left.
      * Extracted from InputControlsView.processJoystickInput()
      */
-    private fun processJoystickInput(controller: ExternalController, deviceId: Int) {
-        val axes = intArrayOf(
-            MotionEvent.AXIS_X,
-            MotionEvent.AXIS_Y,
-            MotionEvent.AXIS_Z,
-            MotionEvent.AXIS_RZ,
-            MotionEvent.AXIS_HAT_X,
-            MotionEvent.AXIS_HAT_Y
-        )
-        val values = floatArrayOf(
-            controller.state.thumbLX,
-            controller.state.thumbLY,
-            controller.state.thumbRX,
-            controller.state.thumbRY,
-            controller.state.dPadX.toFloat(),
-            controller.state.dPadY.toFloat()
-        )
-        for (i in axes.indices) {
-            val posKeyCode = ExternalControllerBinding.getKeyCodeForAxis(axes[i], 1.toByte())
-            val negKeyCode = ExternalControllerBinding.getKeyCodeForAxis(axes[i], (-1).toByte())
-            val positiveSource = PhysicalInputSource(deviceId, posKeyCode)
-            val negativeSource = PhysicalInputSource(deviceId, negKeyCode)
+    private fun processJoystickInput(controller: ExternalController, cache: BindingCacheEntry) {
+        joystickValues[0] = controller.state.thumbLX
+        joystickValues[1] = controller.state.thumbLY
+        joystickValues[2] = controller.state.thumbRX
+        joystickValues[3] = controller.state.thumbRY
+        joystickValues[4] = controller.state.dPadX.toFloat()
+        joystickValues[5] = controller.state.dPadY.toFloat()
 
-            val isActive = isPhysicalAxisActive(values[i], axes[i])
+        for (i in JOYSTICK_AXES.indices) {
+            val value = joystickValues[i]
+            val positiveSource = cache.positiveAxisSources[i]
+            val negativeSource = cache.negativeAxisSources[i]
+            val positiveBinding = cache.bindings[positiveSource.keyCode]
+            val negativeBinding = cache.bindings[negativeSource.keyCode]
+            val tuned = isTunedStickAxis(JOYSTICK_AXES[i])
+            val positiveActive = isAxisDirectionActive(value, positiveSource, positiveBinding, tuned)
+            val negativeActive = isAxisDirectionActive(-value, negativeSource, negativeBinding, tuned)
 
-            if (isActive) {
-                val activeKey = ExternalControllerBinding.getKeyCodeForAxis(axes[i], Mathf.sign(values[i]))
-                val oppositeKey = if (activeKey == posKeyCode) negKeyCode else posKeyCode
-                val activeSource = if (activeKey == posKeyCode) positiveSource else negativeSource
-                val oppositeSource = if (activeKey == posKeyCode) negativeSource else positiveSource
-
-                val wasAlreadyActive = !activeAxisBindings.add(activeSource)
-                controller.getControllerBinding(activeKey)?.let {
-                    if (!it.bindingCombo.isSequence || !wasAlreadyActive) {
-                        handleInputEvent(
-                            it.bindingCombo,
-                            true,
-                            values[i],
-                            fromMotion = true,
-                            sourceKeyCode = activeKey,
-                            sourceDeviceId = deviceId,
-                            sourceController = controller,
-                        )
-                    }
-                    if (radialMenuPressed) return
-                }
-                // release opposite direction (if it was active)
-                if (activeAxisBindings.remove(oppositeSource)) {
-                    controller.getControllerBinding(oppositeKey)?.let {
-                        handleInputEvent(
-                            it.bindingCombo,
-                            false,
-                            0f,
-                            fromMotion = true,
-                            sourceKeyCode = oppositeKey,
-                            sourceDeviceId = deviceId,
-                            sourceController = controller,
-                        )
-                    }
-                }
-            } else {
-                // release both directions only if they were active
-                if (activeAxisBindings.remove(positiveSource)) {
-                    controller.getControllerBinding(posKeyCode)?.let {
-                        handleInputEvent(
-                            it.bindingCombo,
-                            false,
-                            0f,
-                            fromMotion = true,
-                            sourceKeyCode = posKeyCode,
-                            sourceDeviceId = deviceId,
-                            sourceController = controller,
-                        )
-                    }
-                }
-                if (activeAxisBindings.remove(negativeSource)) {
-                    controller.getControllerBinding(negKeyCode)?.let {
-                        handleInputEvent(
-                            it.bindingCombo,
-                            false,
-                            0f,
-                            fromMotion = true,
-                            sourceKeyCode = negKeyCode,
-                            sourceDeviceId = deviceId,
-                            sourceController = controller,
-                        )
-                    }
-                }
+            // Release before press: both directions can drive the same axis or key.
+            if (!positiveActive) releaseAxisDirection(positiveSource, controller)
+            if (!negativeActive) releaseAxisDirection(negativeSource, controller)
+            if (positiveActive) {
+                holdAxisDirection(positiveSource, positiveBinding, value, controller)
+            } else if (negativeActive) {
+                holdAxisDirection(negativeSource, negativeBinding, value, controller)
             }
+            if (radialMenuPressed) return
         }
     }
 
+    private fun isAxisDirectionActive(
+        deflection: Float,
+        source: PhysicalInputSource,
+        binding: ExternalControllerBinding?,
+        tuned: Boolean,
+    ): Boolean {
+        val digital = binding != null && ControlElement.isDigital(binding.bindingCombo)
+        return ControlElement.isStickDirectionActive(deflection, source in activeAxisBindings, digital, tuned)
+    }
+
+    /** Stick axes are tuned when the profile configures it; the d-pad hat never is. */
+    private fun isTunedStickAxis(axis: Int): Boolean =
+        (axis == MotionEvent.AXIS_X || axis == MotionEvent.AXIS_Y || axis == MotionEvent.AXIS_Z || axis == MotionEvent.AXIS_RZ) &&
+            profile?.isStickTuningConfigured == true
+
+    private fun holdAxisDirection(
+        source: PhysicalInputSource,
+        binding: ExternalControllerBinding?,
+        value: Float,
+        controller: ExternalController,
+    ) {
+        val bindingCombo = binding?.bindingCombo
+        val heldBindingCombo = activeAxisBindings[source]
+        // Rebound while held: release the old binding first.
+        if (heldBindingCombo != null && heldBindingCombo != bindingCombo) releaseAxisDirection(source, controller)
+        if (bindingCombo == null) return
+        if (activeAxisBindings.put(source, bindingCombo) == null) {
+            handleInputEvent(
+                bindingCombo,
+                true,
+                value,
+                fromMotion = true,
+                sourceKeyCode = source.keyCode,
+                sourceDeviceId = source.deviceId,
+                sourceController = controller,
+            )
+        } else {
+            handleHeldUpdate(
+                bindingCombo,
+                value,
+                fromMotion = true,
+                sourceKeyCode = source.keyCode,
+                sourceDeviceId = source.deviceId,
+                sourceController = controller,
+            )
+        }
+    }
+
+    /** Releases what the held direction pressed. */
+    private fun releaseAxisDirection(source: PhysicalInputSource, controller: ExternalController) {
+        val bindingCombo = activeAxisBindings.remove(source) ?: return
+        handleInputEvent(
+            bindingCombo,
+            false,
+            0f,
+            fromMotion = true,
+            sourceKeyCode = source.keyCode,
+            sourceDeviceId = source.deviceId,
+            sourceController = controller,
+        )
+    }
+
     private fun handleTriggerBinding(
-        keyCode: Int,
+        triggerSource: PhysicalInputSource,
         legacyBinding: Binding,
         bindingCombo: BindingCombo,
-        isPressed: Boolean,
-        offset: Float,
+        rawValue: Float,
         fromMotion: Boolean = false,
         sourceKeyCode: Int = KeyEvent.KEYCODE_UNKNOWN,
         sourceDeviceId: Int = UNKNOWN_DEVICE_ID,
         sourceController: ExternalController? = null,
     ) {
-        val triggerSource = physicalInputSource(sourceDeviceId, keyCode, sourceController)
         if (bindingCombo.isSequence) {
+            val wasActive = triggerSource in activeSequenceTriggerBindings
+            val isPressed = rawValue >= if (wasActive) TRIGGER_RELEASE_THRESHOLD else TRIGGER_PRESS_THRESHOLD
             if (isPressed) {
                 if (activeSequenceTriggerBindings.add(triggerSource)) {
                     handleInputEvent(
                         bindingCombo,
                         true,
-                        offset,
+                        rawValue,
                         fromMotion,
                         sourceKeyCode,
                         sourceDeviceId,
@@ -613,21 +669,60 @@ class PhysicalControllerHandler(
             }
         } else {
             val resolvedBindingCombo = bindingCombo.takeIf { !it.isEmpty } ?: BindingCombo.of(legacyBinding)
-            val dispatchedBindingCombo = if (isPressed) {
-                activeTriggerBindings[triggerSource] = resolvedBindingCombo
-                resolvedBindingCombo
+            val wasActive = triggerSource in activeTriggerBindings
+            val isPressed = if (resolvedBindingCombo.hasAnalog()) {
+                rawValue > 0f
             } else {
-                activeTriggerBindings.remove(triggerSource) ?: resolvedBindingCombo
+                rawValue >= if (wasActive) TRIGGER_RELEASE_THRESHOLD else TRIGGER_PRESS_THRESHOLD
             }
-            handleInputEvent(
-                dispatchedBindingCombo,
-                isPressed,
-                offset,
-                fromMotion,
-                sourceKeyCode,
-                sourceDeviceId,
-                sourceController,
-            )
+            if (isPressed) {
+                val heldBindingCombo = activeTriggerBindings.put(triggerSource, resolvedBindingCombo)
+                if (heldBindingCombo != resolvedBindingCombo) {
+                    // Rebound while held: release the old binding first.
+                    if (heldBindingCombo != null) {
+                        handleInputEvent(
+                            heldBindingCombo,
+                            false,
+                            0f,
+                            fromMotion,
+                            sourceKeyCode,
+                            sourceDeviceId,
+                            sourceController,
+                        )
+                    }
+                    handleInputEvent(
+                        resolvedBindingCombo,
+                        true,
+                        rawValue,
+                        fromMotion,
+                        sourceKeyCode,
+                        sourceDeviceId,
+                        sourceController,
+                    )
+                } else {
+                    handleHeldUpdate(
+                        resolvedBindingCombo,
+                        rawValue,
+                        fromMotion,
+                        sourceKeyCode,
+                        sourceDeviceId,
+                        sourceController,
+                    )
+                }
+            } else {
+                val previousBindingCombo = activeTriggerBindings.remove(triggerSource)
+                if (previousBindingCombo != null) {
+                    handleInputEvent(
+                        previousBindingCombo,
+                        false,
+                        0f,
+                        fromMotion,
+                        sourceKeyCode,
+                        sourceDeviceId,
+                        sourceController,
+                    )
+                }
+            }
         }
     }
 
@@ -697,6 +792,30 @@ class PhysicalControllerHandler(
                     sourceController,
                 )
             }
+        }
+    }
+
+    /** Re-sends only the analog members of a held stick direction or trigger. */
+    private fun handleHeldUpdate(
+        bindingCombo: BindingCombo,
+        value: Float,
+        fromMotion: Boolean,
+        sourceKeyCode: Int,
+        sourceDeviceId: Int,
+        sourceController: ExternalController?,
+    ) {
+        if (Binding.OPEN_RADIAL_MENU in bindingCombo.bindings) return
+        val heldBindings = bindingCombo.heldUpdateBindings
+        for (i in heldBindings.indices) {
+            handleInputEvent(
+                heldBindings[i],
+                true,
+                value,
+                fromMotion,
+                sourceKeyCode,
+                sourceDeviceId,
+                sourceController,
+            )
         }
     }
 
@@ -787,6 +906,11 @@ class PhysicalControllerHandler(
         sendGamepadState()
     }
 
+    // html5 input pipeline entry; same routing as physical KeyEvents.
+    fun applyBinding(binding: Binding, isActionDown: Boolean, offset: Float = 0f) {
+        handleInputEvent(binding, isActionDown, offset)
+    }
+
     private fun handleInputEvent(
         binding: Binding,
         isActionDown: Boolean,
@@ -809,9 +933,11 @@ class PhysicalControllerHandler(
                 if (isActionDown) {
                     neutralizeMotionInputs(sourceKeyCode, sourceDeviceId, sourceController)
                 } else if (fromMotion && sourceKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
-                    activeAxisBindings.remove(
-                        physicalInputSource(sourceDeviceId, sourceKeyCode, sourceController),
-                    )
+                    // Untrack the opener so it presses again on its next move.
+                    val openerSource = physicalInputSource(sourceDeviceId, sourceKeyCode, sourceController)
+                    activeAxisBindings.remove(openerSource)
+                    activeTriggerBindings.remove(openerSource)
+                    activeSequenceTriggerBindings.remove(openerSource)
                 }
                 radialMenuPressed = isActionDown
                 radialMenuOpenedFromMotion = isActionDown && fromMotion
@@ -851,20 +977,16 @@ class PhysicalControllerHandler(
                 else {
                     when (binding) {
                         Binding.GAMEPAD_LEFT_THUMB_UP, Binding.GAMEPAD_LEFT_THUMB_DOWN -> {
-                            state.thumbLY = gyroStickMixer?.invoke(binding, isActionDown, offset, sourceKeyCode)
-                                ?: if (isActionDown) offset else 0f
+                            state.thumbLY = mixedStickValue(binding, isActionDown, offset, sourceKeyCode)
                         }
                         Binding.GAMEPAD_LEFT_THUMB_LEFT, Binding.GAMEPAD_LEFT_THUMB_RIGHT -> {
-                            state.thumbLX = gyroStickMixer?.invoke(binding, isActionDown, offset, sourceKeyCode)
-                                ?: if (isActionDown) offset else 0f
+                            state.thumbLX = mixedStickValue(binding, isActionDown, offset, sourceKeyCode)
                         }
                         Binding.GAMEPAD_RIGHT_THUMB_UP, Binding.GAMEPAD_RIGHT_THUMB_DOWN -> {
-                            state.thumbRY = gyroStickMixer?.invoke(binding, isActionDown, offset, sourceKeyCode)
-                                ?: if (isActionDown) offset else 0f
+                            state.thumbRY = mixedStickValue(binding, isActionDown, offset, sourceKeyCode)
                         }
                         Binding.GAMEPAD_RIGHT_THUMB_LEFT, Binding.GAMEPAD_RIGHT_THUMB_RIGHT -> {
-                            state.thumbRX = gyroStickMixer?.invoke(binding, isActionDown, offset, sourceKeyCode)
-                                ?: if (isActionDown) offset else 0f
+                            state.thumbRX = mixedStickValue(binding, isActionDown, offset, sourceKeyCode)
                         }
                         Binding.GAMEPAD_DPAD_UP  -> {
                             state.dpad[0] = isActionDown
@@ -972,6 +1094,12 @@ class PhysicalControllerHandler(
         return PhysicalInputSource(resolvedDeviceId, sourceKeyCode)
     }
 
+    // A null check rather than ?. with ?:, which would box the Float.
+    private fun mixedStickValue(binding: Binding, isActionDown: Boolean, offset: Float, sourceKeyCode: Int): Float {
+        val mixer = gyroStickMixer ?: return if (isActionDown) offset else 0f
+        return mixer.mix(binding, isActionDown, offset, sourceKeyCode)
+    }
+
     private fun releaseGyroModifierSources(deviceId: Int? = null) {
         activeGyroModifierSources.toList().forEach { source ->
             if (deviceId == null || source.deviceId == deviceId) {
@@ -1017,18 +1145,24 @@ class PhysicalControllerHandler(
             else -> 0f
         }
         if (triggerValue <= 0f) return
-        activeController.getControllerBinding(keyCode)
-            ?.takeIf { Binding.OPEN_RADIAL_MENU !in it.bindingCombo.bindings }
-            ?.let {
-                handleInputEvent(
-                    it.bindingCombo,
-                    false,
-                    0f,
-                    fromMotion = true,
-                    sourceKeyCode = keyCode,
-                    sourceController = activeController,
-                )
-            }
+        // Release what the held trigger pressed and untrack it, so it presses again after the menu closes.
+        for ((source, bindingCombo) in activeTriggerBindings.toList()) {
+            if (source.keyCode != keyCode || profile?.getController(source.deviceId) !== activeController) continue
+            if (Binding.OPEN_RADIAL_MENU in bindingCombo.bindings) continue
+            activeTriggerBindings.remove(source)
+            handleInputEvent(
+                bindingCombo,
+                false,
+                0f,
+                fromMotion = true,
+                sourceKeyCode = keyCode,
+                sourceDeviceId = source.deviceId,
+                sourceController = activeController,
+            )
+        }
+        activeSequenceTriggerBindings.removeAll { source ->
+            source.keyCode == keyCode && profile?.getController(source.deviceId) === activeController
+        }
     }
 
     private fun isRadialMenuOpenerDevice(deviceId: Int): Boolean {
@@ -1103,15 +1237,8 @@ class PhysicalControllerHandler(
         return if (keyCode == radialMenuOpenerKeyCode) 0f else value
     }
 
-    private fun isPhysicalAxisActive(value: Float, axis: Int): Boolean {
-        val isStick = axis == MotionEvent.AXIS_X || axis == MotionEvent.AXIS_Y ||
-            axis == MotionEvent.AXIS_Z || axis == MotionEvent.AXIS_RZ
-        return if (isStick && profile?.isStickTuningConfigured == true) {
-            value != 0f
-        } else {
-            Math.abs(value) > ControlElement.STICK_DEAD_ZONE
-        }
-    }
+    private fun isPhysicalAxisActive(value: Float, axis: Int): Boolean =
+        ControlElement.isStickDirectionActive(Math.abs(value), false, false, isTunedStickAxis(axis))
 
     private fun isRadialMenuMotionOpenerPressed(controller: ExternalController): Boolean {
         val axes = intArrayOf(

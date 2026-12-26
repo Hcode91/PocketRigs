@@ -5,53 +5,76 @@ import android.widget.ArrayAdapter
 import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.WineBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
+import app.gamenative.ui.component.FocusOnOpen
+import app.gamenative.ui.component.requestFocusAfterLayout
 import app.gamenative.ui.component.NoExtractOutlinedTextField
+import app.gamenative.ui.component.focusRing
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,28 +84,50 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import app.gamenative.BuildConfig
+import app.gamenative.PrefManager
+import app.gamenative.data.GameSource
 import app.gamenative.R
+import app.gamenative.ui.theme.ThemedAlertDialog
+import app.gamenative.ui.theme.ThemedDropdownMenuItem
+import app.gamenative.ui.theme.ThemedExposedDropdownMenu
+import app.gamenative.ui.theme.hasMenuFocusFill
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.component.dialog.state.MessageDialogState
 import app.gamenative.ui.component.settings.SettingsCPUList
@@ -90,11 +135,13 @@ import app.gamenative.ui.component.settings.SettingsCenteredLabel
 import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.components.rememberCustomGameFolderPicker
 import app.gamenative.ui.components.requestPermissionsForPath
+import app.gamenative.ui.theme.MenuColorScope
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.ContainerUtils
+import app.gamenative.utils.DxWrapperSelection
 import app.gamenative.utils.ManifestComponentHelper
 import app.gamenative.utils.ManifestContentTypes
 import app.gamenative.utils.ManifestData
@@ -104,11 +151,10 @@ import app.gamenative.service.SteamService
 import app.gamenative.service.download.SteamDownloadMode
 import app.gamenative.utils.ManifestComponentHelper.VersionOptionList
 import app.gamenative.utils.ManifestRepository
-import app.gamenative.utils.PaddingUtils
 import com.winlator.contents.ContentProfile
 import com.alorma.compose.settings.ui.SettingsGroup
-import com.alorma.compose.settings.ui.SettingsMenuLink
-import com.alorma.compose.settings.ui.SettingsSwitch
+import app.gamenative.ui.component.settings.SettingsMenuLink
+import app.gamenative.ui.component.settings.SettingsSwitch
 import com.winlator.box86_64.Box86_64Preset
 import com.winlator.box86_64.Box86_64PresetManager
 import com.winlator.container.Container
@@ -118,6 +164,7 @@ import com.winlator.core.StringUtils
 import com.winlator.core.envvars.EnvVars
 import com.winlator.core.DefaultVersion
 import com.winlator.core.GPUHelper
+import com.winlator.core.GPUInformation
 import com.winlator.core.WineInfo
 import com.winlator.core.WineInfo.MAIN_WINE_VERSION
 import com.winlator.core.WineThemeManager
@@ -280,6 +327,372 @@ private fun rememberContainerConfigDialogStaticData(): ContainerConfigDialogStat
     )
 }
 
+class Html5DialogOptions(
+    // resolves the WebViewContainer for the html5 controller tab.
+    val appId: String,
+    // the install fingerprints as html5 (Html5OptInService.isWebViewCapable). gates the html5 variant entry;
+    // wine stays the default and nothing flips on its own.
+    val available: Boolean,
+    // html5 saves only (dialog opened on, or switching to, html5): async opt-in gate; onComplete resets the
+    // spinner. non-suspend to dodge a Compose-compiler bytecode-verify regression; caller runs its own coroutine.
+    val onSave: (ContainerData, onComplete: () -> Unit) -> Unit,
+)
+
+// an already-html5 container keeps the entry so it can still be shown and switched away from.
+internal fun visibleContainerVariants(all: List<String>, html5Available: Boolean, initialVariant: String): List<String> =
+    all.filter {
+        it != Container.CONTAINER_VARIANT_HTML5 || html5Available || initialVariant == Container.CONTAINER_VARIANT_HTML5
+    }
+
+// both helpers below keep inline state/branch code out of ContainerConfigDialog's own method (verifier limit).
+private fun visibleContainerVariants(all: List<String>, html5: Html5DialogOptions?, initialVariant: String): List<String> =
+    visibleContainerVariants(all, html5?.available == true, initialVariant)
+
+private fun ContainerData.withTabFields(other: ContainerData, tab: Int): ContainerData = when (tab) {
+    0 -> copy(
+        screenSize = other.screenSize,
+        execArgs = other.execArgs,
+        executablePath = other.executablePath,
+        containerVariant = other.containerVariant,
+        wineVersion = other.wineVersion,
+        language = other.language,
+        portraitMode = other.portraitMode,
+        portraitBelowCutout = other.portraitBelowCutout,
+        audioDriver = other.audioDriver,
+        pulseaudioLowLatency = other.pulseaudioLowLatency,
+        gnaudioLowLatency = other.gnaudioLowLatency,
+        micEnabled = other.micEnabled,
+        forceDlc = other.forceDlc,
+        useLegacyDRM = other.useLegacyDRM,
+        unpackFiles = other.unpackFiles,
+        loadMods = other.loadMods,
+        steamOfflineMode = other.steamOfflineMode,
+        epicOfflineMode = other.epicOfflineMode,
+        disableEpicOverlay = other.disableEpicOverlay,
+        launchRealSteam = other.launchRealSteam,
+        launchBionicSteam = other.launchBionicSteam,
+        steamType = other.steamType,
+        openKeyboardOnGameRequest = other.openKeyboardOnGameRequest,
+        enableAnticheat = other.enableAnticheat,
+        anticheatUserSet = other.anticheatUserSet,
+        fasterExternalLoading = other.fasterExternalLoading,
+        suspendPolicy = other.suspendPolicy,
+    )
+    1 -> copy(
+        graphicsDriver = other.graphicsDriver,
+        graphicsDriverVersion = other.graphicsDriverVersion,
+        graphicsDriverConfig = other.graphicsDriverConfig,
+        dxwrapper = other.dxwrapper,
+        dxwrapperConfig = other.dxwrapperConfig,
+        displayServer = other.displayServer,
+        displayRenderer = other.displayRenderer,
+        rendererPresentMode = other.rendererPresentMode,
+        hdrEnabled = other.hdrEnabled,
+        sfCompatMode = other.sfCompatMode,
+        useDRI3 = other.useDRI3,
+        xrRefreshRate = other.xrRefreshRate,
+        xrRenderScale = other.xrRenderScale,
+        renderScale = other.renderScale,
+        gamescopeOutputResolution = other.gamescopeOutputResolution,
+        gamescopeGuestGl = other.gamescopeGuestGl,
+        neuralscaleBackend = other.neuralscaleBackend,
+        neuralscaleSpoof = other.neuralscaleSpoof,
+        neuralscaleSharpness = other.neuralscaleSharpness,
+        neuralscalePower = other.neuralscalePower,
+        neuralscaleUltraPerf = other.neuralscaleUltraPerf,
+        sharpnessEffect = other.sharpnessEffect,
+        sharpnessLevel = other.sharpnessLevel,
+        sharpnessDenoise = other.sharpnessDenoise,
+        lsfgEnabled = other.lsfgEnabled,
+        openCompositeEnabled = other.openCompositeEnabled,
+    )
+    2 -> copy(
+        fexcoreVersion = other.fexcoreVersion,
+        fexcorePreset = other.fexcorePreset,
+        emulator = other.emulator,
+        box64Version = other.box64Version,
+        box64Preset = other.box64Preset,
+    )
+    3 -> copy(
+        sdlControllerAPI = other.sdlControllerAPI,
+        useSteamInput = other.useSteamInput,
+        enableXInput = other.enableXInput,
+        enableDInput = other.enableDInput,
+        dinputMapperType = other.dinputMapperType,
+        vibrationIntensity = other.vibrationIntensity,
+        externalDisplayMode = other.externalDisplayMode,
+        externalDisplaySwap = other.externalDisplaySwap,
+    )
+    4 -> copy(
+        videoPciDeviceID = other.videoPciDeviceID,
+        offScreenRenderingMode = other.offScreenRenderingMode,
+        videoMemorySize = other.videoMemorySize,
+        csmt = other.csmt,
+        strictShaderMath = other.strictShaderMath,
+        mouseWarpOverride = other.mouseWarpOverride,
+    )
+    5 -> copy(wincomponents = other.wincomponents)
+    6 -> copy(envVars = other.envVars)
+    7 -> copy(drives = other.drives)
+    8 -> copy(
+        startupSelection = other.startupSelection,
+        cpuList = other.cpuList,
+        cpuListWoW64 = other.cpuListWoW64,
+    )
+    else -> this
+}
+
+// split out of ContainerConfigDialog, which sits at the dex verifier's register limit: anything it adds can fail
+// verification at runtime (VerifyError on open). fingerprint runs async on IO; blocks re-entry while in flight.
+@Composable
+private fun Html5SaveAction(
+    unsaved: Boolean,
+    modifier: Modifier = Modifier,
+    save: (onComplete: () -> Unit) -> Unit,
+) {
+    var saveInProgress by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = PluviaTheme.shape(8.dp)
+    Button(
+        onClick = {
+            if (saveInProgress) return@Button
+            saveInProgress = true
+            save { saveInProgress = false }
+        },
+        enabled = !saveInProgress,
+        interactionSource = interactionSource,
+        shape = shape,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        modifier = modifier.focusRing(interactionSource, shape, width = 2.dp),
+    ) {
+        if (saveInProgress) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text = stringResource(R.string.save) + if (unsaved) " *" else "", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+// tab focus helpers, also kept out of ContainerConfigDialog for the verifier limit.
+private class ConfigTabFocus {
+    val selectedTab = FocusRequester()
+    val content = FocusRequester()
+}
+
+// the selected tab holds the requester (open focus); right from any tab enters the content; left or up out of
+// the content lands on the selected tab, not the geometrically nearest one. each tab sits in its own group.
+private fun Modifier.configTabFocus(isSelected: Boolean, focus: ConfigTabFocus): Modifier =
+    focusProperties { right = focus.content }
+        .focusGroup()
+        .then(if (isSelected) Modifier.focusRequester(focus.selectedTab) else Modifier)
+
+private fun Modifier.configTabContentFocus(focus: ConfigTabFocus): Modifier =
+    focusRequester(focus.content)
+        .focusProperties {
+            onExit = {
+                if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Left) {
+                    runCatching { focus.selectedTab.requestFocus() }
+                }
+            }
+        }
+        .focusGroup()
+
+@Composable
+private fun Modifier.dialogRowFocusClip(): Modifier {
+    val px = with(LocalDensity.current) { 6.dp.roundToPx() }
+    return padding(horizontal = 6.dp)
+        .clip(PluviaTheme.shape(8.dp))
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints.offset(horizontal = 2 * px))
+            layout(constraints.maxWidth, placeable.height) { placeable.place(-px, 0) }
+        }
+}
+
+@Composable
+private fun ConfigDialogActions(
+    onClose: () -> Unit,
+    html5: Html5DialogOptions?,
+    html5Active: Boolean,
+    unsaved: Boolean,
+    config: ContainerData,
+    onSave: (ContainerData) -> Unit,
+    row: Boolean = false,
+) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        val shape = PluviaTheme.shape(8.dp)
+        val save: @Composable (Modifier) -> Unit = { buttonModifier ->
+            if (html5 != null && html5Active) {
+                Html5SaveAction(unsaved = unsaved, modifier = buttonModifier) { onComplete -> html5.onSave(config, onComplete) }
+            } else {
+                val saveInteraction = remember { MutableInteractionSource() }
+                Button(
+                    onClick = { onSave(config) },
+                    interactionSource = saveInteraction,
+                    shape = shape,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = buttonModifier.focusRing(saveInteraction, shape, width = 2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.save) + if (unsaved) " *" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        val cancel: @Composable (Modifier) -> Unit = { buttonModifier ->
+            val cancelInteraction = remember { MutableInteractionSource() }
+            FilledTonalButton(
+                onClick = onClose,
+                interactionSource = cancelInteraction,
+                shape = shape,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = buttonModifier.focusRing(cancelInteraction, shape, width = 2.dp),
+            ) {
+                Text(text = stringResource(R.string.cancel), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
+        if (row) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                cancel(Modifier.weight(1f).height(40.dp))
+                save(Modifier.weight(1f).height(40.dp))
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                save(Modifier.fillMaxWidth().height(34.dp))
+                cancel(Modifier.fillMaxWidth().height(34.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfigDialogBackdropDim(alpha: Float) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.parent as? DialogWindowProvider)?.window
+            ?: (view as? DialogWindowProvider)?.window
+        val original = window?.attributes?.dimAmount
+        if (window != null) {
+            window.attributes = window.attributes.apply { dimAmount = alpha }
+            val controller = WindowCompat.getInsetsController(window, view)
+            if (PrefManager.hideStatusBarWhenNotInGame) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            if (window != null && original != null) {
+                window.attributes = window.attributes.apply { dimAmount = original }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfigTabItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    enabled: Boolean,
+    interactionSource: MutableInteractionSource,
+    modifier: Modifier = Modifier,
+    iconOnly: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val contentColor = when {
+        !enabled -> LocalContentColor.current.copy(alpha = 0.30f)
+        selected -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> LocalContentColor.current
+    }
+    val shape = PluviaTheme.shape(8.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = if (iconOnly) 40.dp else 32.dp)
+            .clip(shape)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .onFocusChanged { state ->
+                if (state.isFocused && enabled) onClick()
+            }
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
+        contentAlignment = if (iconOnly) Alignment.Center else Alignment.CenterStart,
+    ) {
+        if (iconOnly) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+        } else {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(imageVector = icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(text = label, color = contentColor, fontSize = 13.sp, maxLines = 2)
+            }
+        }
+    }
+}
+
+// opens on the selected tab. a tab change (L1/R1) moves focus to the new tab: the old tab's content, which may
+// have held it, is gone.
+@Composable
+private fun ConfigTabFocusEffects(focus: ConfigTabFocus, selectedTab: MutableIntState) {
+    FocusOnOpen(focus.selectedTab)
+    val tab = selectedTab.intValue
+    val inputModeManager = LocalInputModeManager.current
+    val shownTab = remember { mutableIntStateOf(tab) }
+    LaunchedEffect(tab) {
+        if (tab == shownTab.intValue) return@LaunchedEffect
+        shownTab.intValue = tab
+        if (inputModeManager.inputMode == InputMode.Keyboard) focus.selectedTab.requestFocusAfterLayout()
+    }
+}
+
+// controller shoulder buttons cycle the tabs: R1/R2 forward, L1/L2 back (both wrap). on the scaffold, so it
+// fires wherever focus is in the dialog, top bar included.
+private fun Modifier.tabBumpers(selectedTab: MutableIntState): Modifier = onPreviewKeyEvent { event ->
+    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+    when (event.key) {
+        Key.ButtonR1, Key.ButtonR2 -> {
+            selectedTab.intValue = (selectedTab.intValue + 1) % CONFIG_TAB_COUNT
+            true
+        }
+        Key.ButtonL1, Key.ButtonL2 -> {
+            selectedTab.intValue = (selectedTab.intValue - 1 + CONFIG_TAB_COUNT) % CONFIG_TAB_COUNT
+            true
+        }
+        else -> false
+    }
+}
+
+// general, graphics, emulation, controller, wine, win components, environment, drives, advanced
+private const val CONFIG_TAB_COUNT = 9
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContainerConfigDialog(
@@ -289,6 +702,8 @@ fun ContainerConfigDialog(
     initialConfig: ContainerData = ContainerData(),
     onDismissRequest: () -> Unit,
     onSave: (ContainerData) -> Unit,
+    // null (e.g. the default-config dialog) = wine only.
+    html5: Html5DialogOptions? = null,
 ) {
     if (visible) {
         val context = LocalContext.current
@@ -310,6 +725,9 @@ fun ContainerConfigDialog(
         val staticData = rememberContainerConfigDialogStaticData()
         val screenSizes = staticData.screenSizes
         val baseGraphicsDrivers = staticData.baseGraphicsDrivers
+
+        // the html5 controller tab saves to WebViewContainer, which the ContainerData dirty check can't see;
+        // this drives the * indicator and unsaved-changes prompt instead.
         val graphicsDriversRef = remember { mutableStateOf(baseGraphicsDrivers.toMutableList()) }
         var graphicsDrivers by graphicsDriversRef
         val dxWrappers = staticData.dxWrappers
@@ -347,7 +765,7 @@ fun ContainerConfigDialog(
         val vortekVersions = staticData.vortekVersions
         val adrenoVersions = staticData.adrenoVersions
         val sd8EliteVersions = staticData.sd8EliteVersions
-        val containerVariants = staticData.containerVariants
+        val containerVariants = visibleContainerVariants(staticData.containerVariants, html5, initialConfig.containerVariant)
         val bionicWineEntriesBase = staticData.bionicWineEntriesBase
         val glibcWineEntriesBase = staticData.glibcWineEntriesBase
         val bionicWineEntriesRef = remember { mutableStateOf(bionicWineEntriesBase) }
@@ -415,11 +833,11 @@ fun ContainerConfigDialog(
             (bionicGraphicsDrivers + installedWrappers.map { "Wrapper-$it" }).distinct()
         }
 
-        val dxvkOptions = remember(dxvkVersionsBase, installedDxvk, manifestDxvk) {
-            ManifestComponentHelper.buildVersionOptionList(dxvkVersionsBase, installedDxvk, manifestDxvk)
+        val dxvkOptions = remember(dxvkVersionsBase, installedDxvk, manifestDxvk, config.wineVersion) {
+            ManifestComponentHelper.buildVersionOptionList(dxvkVersionsBase, installedDxvk, manifestDxvk, config.wineVersion)
         }
-        val vkd3dOptions = remember(vkd3dVersionsBase, installedVkd3d, manifestVkd3d) {
-            ManifestComponentHelper.buildVersionOptionList(vkd3dVersionsBase, installedVkd3d, manifestVkd3d)
+        val vkd3dOptions = remember(vkd3dVersionsBase, installedVkd3d, manifestVkd3d, config.wineVersion) {
+            ManifestComponentHelper.buildVersionOptionList(vkd3dVersionsBase, installedVkd3d, manifestVkd3d, config.wineVersion)
         }
         val box64Options = remember(box64Versions, installedBox64, manifestBox64) {
             ManifestComponentHelper.buildVersionOptionList(box64Versions, installedBox64, manifestBox64)
@@ -433,8 +851,13 @@ fun ContainerConfigDialog(
         val fexcoreOptions = remember(fexcoreVersionsBase, installedFexcore, manifestFexcore) {
             ManifestComponentHelper.buildVersionOptionList(fexcoreVersionsBase, installedFexcore, manifestFexcore)
         }
-        val wrapperOptions = remember(baseWrapperVersions, installedWrapperDrivers, manifestDrivers) {
-            ManifestComponentHelper.buildVersionOptionList(baseWrapperVersions, installedWrapperDrivers, manifestDrivers)
+        val gpuFamily = remember { ManifestComponentHelper.gpuFamily(GPUInformation.getRenderer(context)) }
+        val savedWrapperVersion = KeyValueSet(config.graphicsDriverConfig).get("version", DefaultVersion.WRAPPER)
+        val wrapperOptions = remember(baseWrapperVersions, installedWrapperDrivers, manifestDrivers, savedWrapperVersion) {
+            val (base, manifest) = ManifestComponentHelper.graphicsDriversForGpu(
+                baseWrapperVersions, manifestDrivers, gpuFamily, savedWrapperVersion,
+            )
+            ManifestComponentHelper.buildVersionOptionList(base, installedWrapperDrivers, manifest)
         }
 
         val bionicWineManifest = remember(manifestWine, manifestProton) {
@@ -737,7 +1160,7 @@ fun ContainerConfigDialog(
             val defaultBcnTypeIdx = bcnEmulationTypeEntries.indexOfFirst { it.equals(bcnType, true) }.takeIf { it >= 0 } ?: 0
             bcnEmulationTypeIndex = defaultBcnTypeIdx
 
-            bcnEmulationCacheEnabled = cfg.get("bcnEmulationCache", "0") == "1"
+            bcnEmulationCacheEnabled = cfg.get("bcnEmulationCache", "1") == "1"
             disablePresentWaitChecked = cfg.get("disablePresentWait", "0") == "1"
 
             val syncRaw = cfg.get("syncFrame").ifEmpty { cfg.get("frameSync", "0") }
@@ -827,7 +1250,7 @@ fun ContainerConfigDialog(
             }
         }
         val dxWrapperIndexRef = rememberSaveable {
-            val driverIndex = dxWrappers.indexOfFirst { StringUtils.parseIdentifier(it) == config.dxwrapper }
+            val driverIndex = dxWrappers.indexOfFirst { StringUtils.parseIdentifier(it) == DxWrapperSelection.entryOf(config.dxwrapper) }
             mutableIntStateOf(if (driverIndex >= 0) driverIndex else 0)
         }
         val displayRendererIndexRef = rememberSaveable {
@@ -843,7 +1266,7 @@ fun ContainerConfigDialog(
         fun vkd3dForcedVersion(): String {
             val driverType = StringUtils.parseIdentifier(graphicsDrivers[graphicsDriverIndex])
             val isVortekLike = config.containerVariant.equals(Container.GLIBC) && driverType == "vortek" || driverType == "adreno" || driverType == "sd-8-elite"
-            return if (isVortekLike) "2.6" else "2.14.1"
+            return if (isVortekLike) "2.6" else if (isBionicVariant) DefaultVersion.VKD3D else DefaultVersion.VKD3D_BUNDLED
         }
 
         val graphicsDriverVersionIndexRef = rememberSaveable {
@@ -858,8 +1281,6 @@ fun ContainerConfigDialog(
                 containerVariant = config.containerVariant,
                 graphicsDrivers = graphicsDrivers,
                 graphicsDriverIndex = graphicsDriverIndex,
-                dxWrappers = dxWrappers,
-                dxWrapperIndex = dxWrapperIndex,
                 inspectionMode = inspectionMode,
                 isBionicVariant = isBionicVariant,
                 dxvkVersionsBase = dxvkVersionsBase,
@@ -867,8 +1288,7 @@ fun ContainerConfigDialog(
             )
         // Keep dxwrapperConfig in sync when VKD3D selected
         LaunchedEffect(graphicsDriverIndex, dxWrapperIndex) {
-            val isVKD3D = StringUtils.parseIdentifier(dxWrappers[dxWrapperIndex]) == "vkd3d"
-            if (isVKD3D) {
+            if (config.dxwrapper == DxWrapperSelection.VKD3D) {
                 val kvs = KeyValueSet(config.dxwrapperConfig)
                 if (kvs.get("vkd3dVersion").isEmpty()) {
                     kvs.put("vkd3dVersion", vkd3dForcedVersion())
@@ -892,8 +1312,9 @@ fun ContainerConfigDialog(
             val foundIndex = context.ids.indexOfFirst {
                 it == configuredVersion || StringUtils.parseIdentifier(it) == normalizedConfiguredVersion
             }
+            val defaultDxvk = if (isBionicVariant) DefaultVersion.DXVK else DefaultVersion.DXVK_BUNDLED
             val defaultIndex = context.ids.indexOfFirst {
-                it == DefaultVersion.DXVK || StringUtils.parseIdentifier(it) == StringUtils.parseIdentifier(DefaultVersion.DXVK)
+                it == defaultDxvk || StringUtils.parseIdentifier(it) == StringUtils.parseIdentifier(defaultDxvk)
             }.coerceAtLeast(0)
             val newIdx = if (foundIndex >= 0) foundIndex else defaultIndex
             if (dxvkVersionIndex != newIdx) dxvkVersionIndex = newIdx
@@ -908,7 +1329,7 @@ fun ContainerConfigDialog(
             // Ensure index within range or default
             val selectedVersion = context.ids.getOrNull(dxvkVersionIndex).orEmpty()
             val version = if (selectedVersion.isEmpty()) {
-                if (context.isVortekLike) "async-1.10.3" else DefaultVersion.DXVK
+                if (context.isVortekLike) "async-1.10.3" else if (isBionicVariant) DefaultVersion.DXVK else DefaultVersion.DXVK_BUNDLED
             } else selectedVersion
             val envSet = EnvVars(config.envVars)
             // Update dxwrapperConfig version regardless of wrapper type (allows DXVK config even when VKD3D is selected)
@@ -921,16 +1342,7 @@ fun ContainerConfigDialog(
             if (needsUpdate) {
                 kvs.put("version", version)
             }
-            if (version.contains("async", ignoreCase = true)) {
-                kvs.put("async", "1")
-            } else {
-                kvs.put("async", "0")
-            }
-            if (version.contains("gplasync", ignoreCase = true)) {
-                kvs.put("asyncCache", "1")
-            } else {
-                kvs.put("asyncCache", "0")
-            }
+            ManifestComponentHelper.putAsyncFlags(kvs, version)
             config = config.copy(envVars = envSet.toString(), dxwrapperConfig = kvs.toString())
         }
         val audioDriverIndexRef = rememberSaveable {
@@ -1233,37 +1645,20 @@ fun ContainerConfigDialog(
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 dismissOnClickOutside = false,
+                decorFitsSystemWindows = false,
             ),
             content = {
                 val scrollState = rememberScrollState()
+                val selectedTabState = rememberSaveable { mutableIntStateOf(0) }
+                ConfigDialogBackdropDim(0.15f)
 
                 Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    topBar = {
-                        CenterAlignedTopAppBar(
-                            title = {
-                                Text(
-                                    text = "$title${if (initialConfig != config) "*" else ""}",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            navigationIcon = {
-                                IconButton(
-                                    onClick = onDismissCheck,
-                                    content = { Icon(Icons.Default.Close, null) },
-                                )
-                            },
-                            actions = {
-                                IconButton(
-                                    onClick = { onSave(config) },
-                                    content = { Icon(Icons.Default.Save, null) },
-                                )
-                            },
-                        )
-                    },
-                ) { paddingValues ->
-                    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+                    modifier = Modifier.fillMaxSize().tabBumpers(selectedTabState),
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                ) {
+                    var selectedTab by selectedTabState
                     val tabs = listOf(
                         stringResource(R.string.container_config_tab_general),
                         stringResource(R.string.container_config_tab_graphics),
@@ -1275,69 +1670,172 @@ fun ContainerConfigDialog(
                         stringResource(R.string.container_config_tab_drives),
                         stringResource(R.string.container_config_tab_advanced)
                     )
+                    val tabIcons = listOf(
+                        Icons.Outlined.Settings,
+                        Icons.Outlined.Palette,
+                        Icons.Outlined.Memory,
+                        Icons.Outlined.SportsEsports,
+                        Icons.Outlined.WineBar,
+                        Icons.Outlined.Extension,
+                        Icons.Outlined.Terminal,
+                        Icons.Outlined.Storage,
+                        Icons.Outlined.Tune,
+                    )
 
-                    // Let controller shoulder buttons cycle through the tabs: R1/R2
-                    // forward, L1/L2 back (both wrap). The handler lives on the content
-                    // container (not a focusable wrapper, which would break up/down
-                    // traversal), so it fires whenever focus is anywhere in the tabs or
-                    // content below.
-                    val firstTabFocusRequester = remember { FocusRequester() }
-                    // Seed focus onto the first tab when the dialog opens so the gamepad
-                    // can navigate immediately instead of needing a button press first.
-                    LaunchedEffect(Unit) { runCatching { firstTabFocusRequester.requestFocus() } }
+                    // Seed focus onto the selected tab when the dialog opens under a controller so
+                    // the gamepad can navigate immediately instead of needing a button press first.
+                    val tabFocus = remember { ConfigTabFocus() }
+                    ConfigTabFocusEffects(tabFocus, selectedTabState)
 
-                    Column(
-                        modifier = Modifier
-                            .onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                when (event.key) {
-                                    Key.ButtonR1, Key.ButtonR2 -> {
-                                        selectedTab = (selectedTab + 1) % tabs.size
-                                        true
+                    // wine-only tabs are greyed out, not hidden, for html5 containers.
+                    val isHtml5Variant = config.containerVariant.equals(
+                        Container.CONTAINER_VARIANT_HTML5,
+                        ignoreCase = true,
+                    )
+                    val tabEnabled = listOf(
+                        true,            // 0 General -- partial, controlled per-item inside
+                        true,            // 1 Graphics -- partial, controlled per-item inside
+                        !isHtml5Variant, // 2 Emulation
+                        !isHtml5Variant, // 3 Controller -- hidden for html5; the in-game quick menu has its settings
+                        !isHtml5Variant, // 4 Wine
+                        !isHtml5Variant, // 5 Win Components
+                        !isHtml5Variant, // 6 Environment
+                        !isHtml5Variant, // 7 Drives
+                        !isHtml5Variant, // 8 Advanced
+                    )
+                    // bounce off disabled tab if user flips variant while sitting on one
+                    LaunchedEffect(isHtml5Variant) {
+                        if (!tabEnabled[selectedTab]) selectedTab = 0
+                    }
+                    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+                    val gap = 12.dp
+                    val topInset = bars.calculateTopPadding() + gap
+                    val bottomInset = bars.calculateBottomPadding() + gap
+                    val startInset = bars.calculateStartPadding(LayoutDirection.Ltr)
+                    val endInset = bars.calculateEndPadding(LayoutDirection.Ltr)
+                    val visibleTabs = tabs.indices.filter { !(isHtml5Variant && it == 3) }
+                    val tabDirty = List(CONFIG_TAB_COUNT) { tab -> initialConfig.withTabFields(config, tab) != initialConfig }
+                    val anyUnsaved = initialConfig != config
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val compact = maxHeight > maxWidth
+                        val paneBackground = MaterialTheme.colorScheme.background.copy(alpha = 0.95f)
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .width(if (compact) 56.dp else 172.dp)
+                                        .fillMaxHeight()
+                                        .background(paneBackground)
+                                        .padding(
+                                            top = topInset,
+                                            bottom = if (compact) 0.dp else bottomInset,
+                                            start = startInset,
+                                        ),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(start = 4.dp, end = if (compact) 4.dp else 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        visibleTabs.forEach { index ->
+                                            val tabInteraction = remember { MutableInteractionSource() }
+                                            ConfigTabItem(
+                                                label = tabs[index] + if (tabDirty[index]) " *" else "",
+                                                icon = tabIcons[index],
+                                                selected = selectedTab == index,
+                                                enabled = tabEnabled[index],
+                                                interactionSource = tabInteraction,
+                                                iconOnly = compact,
+                                                modifier = Modifier
+                                                    .configTabFocus(index == selectedTab, tabFocus)
+                                                    .focusRing(tabInteraction, PluviaTheme.shape(8.dp), width = 2.dp),
+                                                onClick = { selectedTab = index },
+                                            )
+                                        }
                                     }
-                                    Key.ButtonL1, Key.ButtonL2 -> {
-                                        selectedTab = (selectedTab - 1 + tabs.size) % tabs.size
-                                        true
+                                    if (!compact) {
+                                        ConfigDialogActions(
+                                            onClose = onDismissCheck,
+                                            html5 = html5,
+                                            html5Active = initialConfig.containerVariant == Container.CONTAINER_VARIANT_HTML5 ||
+                                                config.containerVariant == Container.CONTAINER_VARIANT_HTML5,
+                                            unsaved = anyUnsaved,
+                                            config = config,
+                                            onSave = onSave,
+                                        )
                                     }
-                                    else -> false
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .background(paneBackground)
+                                        .padding(
+                                            top = topInset,
+                                            bottom = if (compact) 0.dp else bottomInset,
+                                            end = endInset,
+                                        ),
+                                ) {
+                                    Text(
+                                        text = tabs[selectedTab],
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontSize = 20.sp,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.padding(start = if (compact) 12.dp else 16.dp, bottom = 10.dp),
+                                    )
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .dialogRowFocusClip()
+                                            .padding(top = 8.dp)
+                                            .configTabContentFocus(tabFocus)
+                                            .verticalScroll(scrollState),
+                                    ) {
+                                        if (selectedTab == 0) {
+                                            GeneralTabContent(
+                                                state,
+                                                nonzeroResolutionError,
+                                                isHtml5 = isHtml5Variant,
+                                                isSteamGame = html5?.appId?.let { ContainerUtils.extractGameSourceFromContainerId(it) == GameSource.STEAM } == true,
+                                                isEpicGame = html5?.appId?.let { ContainerUtils.extractGameSourceFromContainerId(it) == GameSource.EPIC } == true,
+                                            )
+                                        }
+                                        if (selectedTab == 1) GraphicsTabContent(state, default, isHtml5Variant)
+                                        if (selectedTab == 2) EmulationTabContent(state)
+                                        if (selectedTab == 3 && !isHtml5Variant) ControllerTabContent(state, default)
+                                        if (selectedTab == 4) WineTabContent(state)
+                                        if (selectedTab == 5) WinComponentsTabContent(state)
+                                        if (selectedTab == 6) EnvironmentTabContent(state)
+                                        if (selectedTab == 7) DrivesTabContent(state)
+                                        if (selectedTab == 8) AdvancedTabContent(state)
+                                    }
                                 }
                             }
-                            .padding(
-                                top = PaddingUtils.statusBarAwarePadding().calculateTopPadding() + paddingValues.calculateTopPadding(),
-                                bottom = 32.dp + paddingValues.calculateBottomPadding(),
-                                start = paddingValues.calculateStartPadding(LayoutDirection.Ltr),
-                                end = paddingValues.calculateEndPadding(LayoutDirection.Ltr),
-                            )
-                            .fillMaxSize(),
-                    ) {
-                        ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 0.dp) {
-                            tabs.forEachIndexed { index, label ->
-                                Tab(
-                                    selected = selectedTab == index,
-                                    onClick = { selectedTab = index },
-                                    text = { Text(text = label) },
-                                    modifier = if (index == 0) {
-                                        Modifier.focusRequester(firstTabFocusRequester)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
+                            if (compact) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(paneBackground)
+                                        .padding(start = startInset, end = endInset, bottom = bottomInset),
+                                ) {
+                                    ConfigDialogActions(
+                                        onClose = onDismissCheck,
+                                        html5 = html5,
+                                        html5Active = initialConfig.containerVariant == Container.CONTAINER_VARIANT_HTML5 ||
+                                            config.containerVariant == Container.CONTAINER_VARIANT_HTML5,
+                                        unsaved = anyUnsaved,
+                                        config = config,
+                                        onSave = onSave,
+                                        row = true,
+                                    )
+                                }
                             }
-                        }
-                        Column(
-                            modifier = Modifier
-                                .verticalScroll(scrollState)
-                                .weight(1f),
-                        ) {
-                            if (selectedTab == 0) GeneralTabContent(state, nonzeroResolutionError)
-                            if (selectedTab == 1) GraphicsTabContent(state, default)
-                            if (selectedTab == 2) EmulationTabContent(state)
-                            if (selectedTab == 3) ControllerTabContent(state, default)
-                            if (selectedTab == 4) WineTabContent(state)
-                            if (selectedTab == 5) WinComponentsTabContent(state)
-                            if (selectedTab == 6) EnvironmentTabContent(state)
-                            if (selectedTab == 7) DrivesTabContent(state)
-                            if (selectedTab == 8) AdvancedTabContent(state)
                         }
                     }
                 }
@@ -1409,6 +1907,7 @@ internal fun ExecutablePathDropdown(
     value: String,
     onValueChange: (String) -> Unit,
     containerData: ContainerData,
+    enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var executables by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -1427,19 +1926,20 @@ internal fun ExecutablePathDropdown(
     }
 
     ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
+        expanded = expanded && enabled,
+        onExpandedChange = { if (enabled) expanded = it },
         modifier = modifier
     ) {
         NoExtractOutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             readOnly = true,
+            enabled = enabled,
             label = { Text(stringResource(R.string.container_config_executable_path)) },
             placeholder = { Text(stringResource(R.string.container_config_executable_path_placeholder)) },
             trailingIcon = {
                 if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = PluviaTheme.progressColor)
                 } else {
                     ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                 }
@@ -1464,12 +1964,13 @@ internal fun ExecutablePathDropdown(
         )
 
         if (!isLoading) {
-            ExposedDropdownMenu(
+            MenuColorScope {
+            ThemedExposedDropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false }
             ) {
                 executables.forEach { executable ->
-                    DropdownMenuItem(
+                    ThemedDropdownMenuItem(
                         text = {
                             Column {
                                 Text(
@@ -1480,7 +1981,11 @@ internal fun ExecutablePathDropdown(
                                     Text(
                                         text = executable.substringBeforeLast('\\'),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (hasMenuFocusFill) {
+                                            LocalContentColor.current.copy(alpha = 0.7f)
+                                        } else {
+                                            PluviaTheme.onMenuColor(MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     )
                                 }
                             }
@@ -1488,23 +1993,26 @@ internal fun ExecutablePathDropdown(
                         onClick = {
                             onValueChange(executable)
                             expanded = false
-                        }
+                        },
+                        colors = PluviaTheme.menuItemColors()
                     )
                 }
-                DropdownMenuItem(
+                ThemedDropdownMenuItem(
                     text = { Text(stringResource(R.string.container_config_executable_path_custom)) },
                     onClick = {
                         customPathText = value
                         showCustomPathDialog = true
                         expanded = false
-                    }
+                    },
+                    colors = PluviaTheme.menuItemColors()
                 )
+            }
             }
         }
     }
 
     if (showCustomPathDialog) {
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { showCustomPathDialog = false },
             title = { Text(stringResource(R.string.container_config_executable_path_custom)) },
             text = {
@@ -1517,14 +2025,27 @@ internal fun ExecutablePathDropdown(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    onValueChange(customPathText.trim())
-                    showCustomPathDialog = false
-                }) { Text(stringResource(R.string.ok)) }
+                val okInteraction = remember { MutableInteractionSource() }
+                TextButton(
+                    onClick = {
+                        onValueChange(customPathText.trim())
+                        showCustomPathDialog = false
+                    },
+                    interactionSource = okInteraction,
+                    modifier = Modifier.focusRing(okInteraction, ButtonDefaults.textShape, width = 2.dp),
+                ) { Text(stringResource(R.string.ok)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCustomPathDialog = false }) { Text(stringResource(R.string.cancel)) }
-            }
+                val cancelInteraction = remember { MutableInteractionSource() }
+                TextButton(
+                    onClick = { showCustomPathDialog = false },
+                    interactionSource = cancelInteraction,
+                    modifier = Modifier.focusRing(cancelInteraction, ButtonDefaults.textShape, width = 2.dp),
+                ) { Text(stringResource(R.string.cancel)) }
+            },
+            containerColor = PluviaTheme.dialogContainerColor,
+            titleContentColor = PluviaTheme.dialogTitleColor,
+            textContentColor = PluviaTheme.dialogTextColor
         )
     }
 }

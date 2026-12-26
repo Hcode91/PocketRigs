@@ -2,6 +2,7 @@ package app.gamenative.utils
 
 import android.content.Context
 import app.gamenative.BuildConfig
+import app.gamenative.NetworkMonitor
 import app.gamenative.PrefManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,6 +12,7 @@ import timber.log.Timber
 
 object ManifestRepository {
     private const val ONE_DAY_MS = 24 * 60 * 60 * 1000L
+    private const val ONE_HOUR_MS = 60 * 60 * 1000L
     private const val MANIFEST_URL = "https://raw.githubusercontent.com/utkarshdalal/GameNative/refs/heads/master/manifest.json"
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -30,6 +32,9 @@ object ManifestRepository {
         if (cachedJson.isNotEmpty() && !isStale) {
             return cachedManifest
         }
+        if (!NetworkMonitor.hasInternet.value) {
+            return cachedManifest
+        }
 
         val fetched = fetchManifestJson()
         if (fetched != null) {
@@ -43,6 +48,41 @@ object ManifestRepository {
         }
 
         return cachedManifest
+    }
+
+    @Volatile
+    internal var lastForcedFetchAt = 0L
+
+    /** The manifest copy, fetched again (at most once an hour) when [lists] finds a needed build missing from it. */
+    suspend fun loadManifestListing(context: Context, lists: (ManifestData) -> Boolean): ManifestData {
+        val cached = loadManifest(context)
+        if (BuildConfig.DEBUG && readLocalManifest(context) != null) return cached
+        return refreshIfMissing(
+            cached, lists, System.currentTimeMillis(), PrefManager.componentManifestFetchedAt, NetworkMonitor.hasInternet.value,
+            fetch = { fetchManifestJson() },
+            store = { json, at ->
+                PrefManager.componentManifestJson = json
+                PrefManager.componentManifestFetchedAt = at
+            },
+        )
+    }
+
+    internal suspend fun refreshIfMissing(
+        cached: ManifestData,
+        lists: (ManifestData) -> Boolean,
+        now: Long,
+        fetchedAt: Long,
+        online: Boolean,
+        fetch: suspend () -> String?,
+        store: (String, Long) -> Unit,
+    ): ManifestData {
+        if (!online || lists(cached)) return cached
+        if (now - maxOf(fetchedAt, lastForcedFetchAt) in 0 until ONE_HOUR_MS) return cached
+        lastForcedFetchAt = now
+        val json = fetch() ?: return cached
+        val parsed = parseManifest(json) ?: return cached
+        store(json, now)
+        return parsed
     }
 
     private suspend fun fetchManifestJson(): String? = withContext(Dispatchers.IO) {

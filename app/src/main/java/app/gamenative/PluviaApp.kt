@@ -10,14 +10,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavController
 import app.gamenative.db.dao.AmazonGameDao
+import app.gamenative.db.dao.AppInfoDao
+import app.gamenative.db.dao.EpicGameDao
 import app.gamenative.db.dao.GOGGameDao
 import app.gamenative.display.GamescopeCommandQueue
 import app.gamenative.events.EventDispatcher
 import app.gamenative.mods.NexusAuthManager
+import app.gamenative.neuralscale.NeuralScaleNpu
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.DownloadService
 import app.gamenative.service.SteamService
+import app.gamenative.shadercache.FossilizeManager
 import app.gamenative.sync.FrontendSyncManager
 import app.gamenative.ui.screen.xserver.RadialMenuCoordinator
 import app.gamenative.utils.AppExitRecorder
@@ -60,6 +64,8 @@ class PluviaApp : SplitCompatApplication() {
 
     @Inject lateinit var gogGameDao: GOGGameDao
     @Inject lateinit var amazonGameDao: AmazonGameDao
+    @Inject lateinit var appInfoDao: AppInfoDao
+    @Inject lateinit var epicGameDao: EpicGameDao
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -84,6 +90,7 @@ class PluviaApp : SplitCompatApplication() {
         }
 
         NetworkMonitor.init(this)
+        app.gamenative.service.store.StoreGames.attach(this)
 
         // Init our custom crash handler.
         CrashHandler.initialize(this)
@@ -101,7 +108,10 @@ class PluviaApp : SplitCompatApplication() {
 
         // Init our datastore preferences.
         PrefManager.init(this)
+        app.gamenative.theme.ThemeManager.init(this) { spec -> app.gamenative.ui.theme.preloadThemeFont(spec.fontFile) }
+        app.gamenative.theme.sound.SoundPackManager.init(this)
         PlayBilling.init(this)
+        app.gamenative.api.PendingCheckout.init(this)
         NexusAuthManager.initialize(this)
         FrontendSyncManager.init(this)
 
@@ -126,6 +136,12 @@ class PluviaApp : SplitCompatApplication() {
         if (Build.FINGERPRINT != "robolectric") {
             appScope.launch {
                 ContainerFilesDownloader.preloadAllContainerFiles(applicationContext)
+            }
+        }
+
+        if (PrefManager.sharedShaderCache && Build.FINGERPRINT != "robolectric") {
+            appScope.launch {
+                FossilizeManager.checkPoolsAtStart(applicationContext, appInfoDao, gogGameDao, epicGameDao, amazonGameDao)
             }
         }
 
@@ -265,6 +281,9 @@ class PluviaApp : SplitCompatApplication() {
         var achievementWatcher: app.gamenative.service.AchievementWatcher? = null
         var steamHostAchievementPoller: app.gamenative.service.SteamHostAchievementPoller? = null
 
+        // html5 counterpart of xEnvironment. owned by WebViewScreen (set on attach, cleared on dispose).
+        var activeWebView: android.webkit.WebView? = null
+
         var isOverlayPaused by mutableStateOf(false)
         @Volatile
         var isActivityInForeground: Boolean = true
@@ -296,6 +315,8 @@ class PluviaApp : SplitCompatApplication() {
                 .onFailure { Timber.e(it, "shutdownEnvironment: achievementWatcher.stop") }
             runCatching { steamHostAchievementPoller?.stop() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: steamHostAchievementPoller.stop") }
+            runCatching { app.gamenative.service.GameKeyboardRequestWatcher.stop() }
+                .onFailure { Timber.e(it, "shutdownEnvironment: GameKeyboardRequestWatcher.stop") }
             runCatching { SteamService.clearCachedAchievements() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: clearCachedAchievements") }
             runCatching { touchpadView?.releasePointerCapture() }
@@ -307,6 +328,7 @@ class PluviaApp : SplitCompatApplication() {
 
             // Stop performance driver
             PowerManager.stop()
+            NeuralScaleNpu.endSession()
 
             runCatching { app.gamenative.speed.SpeedControl.endSession() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: SpeedControl.endSession") }
@@ -318,6 +340,9 @@ class PluviaApp : SplitCompatApplication() {
             radialMenuCoordinator = null
             achievementWatcher = null
             steamHostAchievementPoller = null
+            // MainActivity's stale-keepAlive guard needs BOTH xEnvironment and activeWebView null;
+            // leaving this set wedges keepAlive on the next same-process launch.
+            activeWebView = null
             ActiveGameRegistry.clear()
             SteamService.clearSuspendedGameState()
             SteamService.keepAlive = false

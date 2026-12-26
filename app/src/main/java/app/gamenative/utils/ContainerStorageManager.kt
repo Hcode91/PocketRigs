@@ -1,5 +1,8 @@
 package app.gamenative.utils
 
+import app.gamenative.data.libraryAppId
+import app.gamenative.data.gameSource
+import app.gamenative.service.store.StoreGames
 import android.content.Context
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
@@ -32,13 +35,9 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import java.io.File
-import java.nio.file.FileVisitResult
 import java.nio.file.Files
-import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -131,6 +130,9 @@ object ContainerStorageManager {
         val prefixKind: ContainerSlimmer.PrefixKind = ContainerSlimmer.PrefixKind.UNKNOWN,
         /** PocketRig: shader caches and temp files that "Clean up" would remove. */
         val cleanableBytes: Long = 0L,
+        // html5 only: html5 never uses the wine distribution dirs, while wine containers would need them
+        // restored on the next launch.
+        val canReclaimWineStorage: Boolean = false,
     ) {
         val combinedSizeBytes: Long?
             get() = when {
@@ -188,7 +190,7 @@ object ContainerStorageManager {
             .filterNot { coveredInstalledIds.contains(it.appId) }
             .map { installedGame -> buildInstalledOnlyEntry(installedGame) }
 
-        val entries = (containerEntries + installedOnlyEntries)
+        val entries = attachGameSizeToFirstRowPerInstallPath(containerEntries + installedOnlyEntries)
             .sortedWith(compareByDescending<Entry> { it.combinedSizeBytes ?: 0L }.thenBy { it.displayName.lowercase() })
 
         Timber.tag("ContainerStorageManager").i(
@@ -352,6 +354,43 @@ object ContainerStorageManager {
             GameSource.CUSTOM_GAME -> {
                 return@withContext Result.failure(UnsupportedOperationException("Custom games are not supported"))
             }
+
+            else -> extractGameId(normalizedContainerId)?.let { StoreGames.updateInstallPath(it, targetDir.absolutePath) }
+        }
+
+        // WebViewContainer.installPath is baked at fingerprint time. left stale, the moved game fails to load
+        // and opt-in re-runs with a NEW slug, hence a NEW origin, and the user's saves appear reset.
+        // slug by appId, not store install path, so this doesn't depend on the store DB update landing first.
+        runCatching {
+            val containerConfig = File(
+                File(ImageFs.find(context).rootDir, "home"),
+                "${ImageFs.USER}-$normalizedContainerId/.container",
+            )
+            if (readConfig(containerConfig)?.optString("runtime") != com.winlator.container.Container.RUNTIME_WEBVIEW) {
+                return@runCatching
+            }
+            val slug = app.gamenative.html5.host.WebViewScreenViewModel.slugFromAppId(normalizedContainerId)
+            if (slug != null) {
+                val existing = app.gamenative.runtime.WebViewContainer.load(slug)
+                if (existing != null && existing.installPath != targetDir.absolutePath) {
+                    app.gamenative.runtime.WebViewContainer.save(
+                        slug,
+                        existing.copy(installPath = targetDir.absolutePath),
+                    )
+                    Timber.tag("ContainerStorageManager").i(
+                        "Updated html5 sidecar installPath: slug=%s old=%s new=%s",
+                        slug,
+                        existing.installPath,
+                        targetDir.absolutePath,
+                    )
+                }
+            }
+        }.onFailure {
+            Timber.tag("ContainerStorageManager").w(
+                it,
+                "Failed to update html5 sidecar installPath for %s — game will fail to launch in html5 path",
+                normalizedContainerId,
+            )
         }
 
         Timber.tag("ContainerStorageManager").i(
@@ -378,6 +417,13 @@ object ContainerStorageManager {
             containerDir.exists(),
         )
 
+        // this path bypasses ContainerUtils.deleteContainer, so repeat its html5 cleanup here. MUST run
+        // before the container dir and JSON dir go: the runtime and profileId are read from them.
+        val runtime = readConfig(File(containerDir, ".container"))?.optString("runtime")
+        if (runtime == com.winlator.container.Container.RUNTIME_WEBVIEW) {
+            ContainerUtils.deleteHtml5Leftovers(context, normalizeContainerId(containerId))
+        }
+
         val deleted = try {
             FileUtils.delete(containerDir)
         } catch (e: Exception) {
@@ -395,6 +441,87 @@ object ContainerStorageManager {
         }
 
         deleted
+    }
+
+    // wipes drive_c's wine distribution dirs (~1-1.5GB), which ImageFsInstaller restores on the next first
+    // boot. user data (drive_c/users, ProgramData, Steam/userdata) is preserved. returns bytes reclaimed.
+    suspend fun reclaimWineStorage(context: Context, containerId: String): Result<Long> = withContext(Dispatchers.IO) {
+        val normalizedId = normalizeContainerId(containerId)
+        val homeDir = File(ImageFs.find(context).rootDir, "home")
+        val containerDir = File(homeDir, "${ImageFs.USER}-$normalizedId")
+        val runtime = com.winlator.container.Container.normalizeRuntime(
+            readConfig(File(containerDir, ".container"))?.optString("runtime"),
+        )
+        if (runtime != com.winlator.container.Container.RUNTIME_WEBVIEW) {
+            Timber.tag("ContainerStorageManager").w("Reclaim refused for %s — not a webview container", normalizedId)
+            return@withContext Result.success(0L)
+        }
+        val driveC = File(containerDir, ".wine/drive_c")
+        if (!driveC.exists() || !driveC.isDirectory) {
+            Timber.tag("ContainerStorageManager").i(
+                "Reclaim skipped for %s — drive_c absent (wine prefix never initialized)",
+                normalizedId,
+            )
+            return@withContext Result.success(0L)
+        }
+
+        val targets = listOf("windows", "Program Files", "Program Files (x86)")
+            .map { File(driveC, it) }
+            .filter { it.exists() && it.isDirectory }
+
+        if (targets.isEmpty()) {
+            Timber.tag("ContainerStorageManager").i(
+                "Reclaim no-op for %s — nothing to reclaim",
+                normalizedId,
+            )
+            return@withContext Result.success(0L)
+        }
+
+        var totalBytes = 0L
+        for (target in targets) {
+            // Steam/userdata is Steam Cloud's local-save cache; wiping it risks data loss if cloud is stale.
+            val preserveUserdata = target.name == "Program Files (x86)" &&
+                File(target, "Steam/userdata").isDirectory
+            val bytes = if (preserveUserdata) {
+                deleteExceptSteamUserdata(target)
+            } else {
+                val s = runCatching { StorageUtils.getFolderSize(target.absolutePath) }.getOrDefault(0L)
+                val deleted = runCatching { FileUtils.delete(target) }
+                    .onFailure {
+                        Timber.tag("ContainerStorageManager").w(it, "Failed to delete %s", target.absolutePath)
+                    }
+                    .getOrDefault(false)
+                if (deleted) s else 0L
+            }
+            if (bytes > 0L) {
+                totalBytes += bytes
+                Timber.tag("ContainerStorageManager").i(
+                    "Reclaimed %s from %s",
+                    StorageUtils.formatBinarySize(bytes),
+                    target.absolutePath,
+                )
+            }
+        }
+
+        // makes the next wine launch a first boot, so ImageFsInstaller restores the dirs we just wiped.
+        runCatching {
+            val container = ContainerUtils.getContainer(context, normalizedId)
+            container.putExtra("appVersion", null)
+            container.saveData()
+        }.onFailure {
+            Timber.tag("ContainerStorageManager").w(
+                it,
+                "Failed to clear appVersion for %s — next launch will skip imagefs restore, container will be unbootable",
+                normalizedId,
+            )
+        }
+
+        Timber.tag("ContainerStorageManager").i(
+            "Reclaimed total %s from %s wine prefix",
+            StorageUtils.formatBinarySize(totalBytes),
+            normalizedId,
+        )
+        Result.success(totalBytes)
     }
 
     suspend fun uninstallGameAndContainer(context: Context, entry: Entry): Result<Unit> = withContext(Dispatchers.IO) {
@@ -456,6 +583,12 @@ object ContainerStorageManager {
                 }
 
                 GameSource.CUSTOM_GAME -> Result.failure(UnsupportedOperationException("Custom games are not supported"))
+
+                else -> {
+                    val result = StoreGames.uninstall(context, gameId)
+                    if (result.isSuccess && entry.hasContainer) removeContainer(context, entry.containerId)
+                    result
+                }
             }
 
             if (result.isSuccess) {
@@ -558,6 +691,19 @@ object ContainerStorageManager {
             Timber.tag("ContainerStorageManager").w(e, "Failed to load installed Amazon games")
         }
 
+        StoreGames.all.value
+            .filter { it.isInstalled && it.installPath.isNotBlank() && File(it.installPath).exists() }
+            .forEach { game ->
+                installedGames[game.libraryAppId()] = InstalledGame(
+                    appId = game.libraryAppId(),
+                    displayName = game.title.ifBlank { game.productId },
+                    gameSource = game.gameSource(),
+                    installPath = File(game.installPath).absolutePath,
+                    iconUrl = game.iconUrl,
+                    installSizeBytes = game.installSize.takeIf { it > 0L },
+                )
+            }
+
         runCatching {
             CustomGameScanner.scanAsLibraryItems(query = "")
                 .mapNotNull { item ->
@@ -634,7 +780,7 @@ object ContainerStorageManager {
             SteamService.getAppDirName(app),
             app.name,
         )
-            .filter { it.isNotBlank() }
+            .filter { SteamService.isSafeAppDirName(it) }
             .distinct()
 
         if (installNames.isEmpty()) return null
@@ -720,6 +866,10 @@ object ContainerStorageManager {
             null
         }
 
+        val runtime = config.optString("runtime", com.winlator.container.Container.RUNTIME_WINE)
+        val isWebviewRuntime = runtime.equals(com.winlator.container.Container.RUNTIME_WEBVIEW, ignoreCase = true)
+        val canReclaimWineStorage = isWebviewRuntime && hasReclaimableWineDirs(dir)
+
         return Entry(
             containerId = containerId,
             displayName = displayName,
@@ -735,7 +885,72 @@ object ContainerStorageManager {
             hasContainer = true,
             prefixKind = ContainerSlimmer.prefixKind(config),
             cleanableBytes = ContainerSlimmer.cleanableBytes(dir),
+            canReclaimWineStorage = canReclaimWineStorage,
         )
+    }
+
+    /**
+     * Duplicate containers (`GOG_123(1)`) and products sharing one install directory each
+     * resolve to the same game bytes. Keep the size on one row per install path, preferring
+     * the container whose id has no duplicate suffix, so rows add up to the summary total.
+     */
+    internal fun attachGameSizeToFirstRowPerInstallPath(entries: List<Entry>): List<Entry> {
+        val ownerIndexes = entries.withIndex()
+            .filter { (_, entry) -> entry.gameInstallSizeBytes != null && !entry.installPath.isNullOrBlank() }
+            .groupBy { (_, entry) -> normalizePath(entry.installPath!!) }
+            .values
+            .map { group ->
+                group.firstOrNull { (_, entry) -> entry.containerId == normalizeContainerId(entry.containerId) } ?: group.first()
+            }
+            .mapTo(mutableSetOf()) { it.index }
+
+        return entries.mapIndexed { index, entry ->
+            if (entry.gameInstallSizeBytes == null || entry.installPath.isNullOrBlank() || index in ownerIndexes) {
+                entry
+            } else {
+                entry.copy(gameInstallSizeBytes = null)
+            }
+        }
+    }
+
+    private suspend fun deleteExceptSteamUserdata(pfx86: File): Long {
+        var freed = 0L
+        val children = pfx86.listFiles() ?: return 0L
+        for (child in children) {
+            if (child.name == "Steam") continue
+            val s = runCatching { StorageUtils.getFolderSize(child.absolutePath) }.getOrDefault(0L)
+            val ok = runCatching { FileUtils.delete(child) }
+                .onFailure { Timber.tag("ContainerStorageManager").w(it, "Failed to delete %s", child.absolutePath) }
+                .getOrDefault(false)
+            if (ok) freed += s
+        }
+        val steam = File(pfx86, "Steam").takeIf { it.isDirectory } ?: return freed
+        val steamChildren = steam.listFiles() ?: return freed
+        for (child in steamChildren) {
+            if (child.name == "userdata") continue
+            val s = runCatching { StorageUtils.getFolderSize(child.absolutePath) }.getOrDefault(0L)
+            val ok = runCatching { FileUtils.delete(child) }
+                .onFailure { Timber.tag("ContainerStorageManager").w(it, "Failed to delete %s", child.absolutePath) }
+                .getOrDefault(false)
+            if (ok) freed += s
+        }
+        return freed
+    }
+
+    // Program Files (x86)/ is recreated by Steam Cloud writing Steam/userdata, so it only counts when
+    // something OTHER than Steam/userdata is inside.
+    private fun hasReclaimableWineDirs(containerDir: File): Boolean {
+        val driveC = File(containerDir, ".wine/drive_c")
+        if (!driveC.isDirectory) return false
+        if (File(driveC, "windows").isDirectory) return true
+        if (File(driveC, "Program Files").isDirectory) return true
+        val pfx86 = File(driveC, "Program Files (x86)")
+        if (!pfx86.isDirectory) return false
+        val children = pfx86.listFiles() ?: return false
+        if (children.any { it.name != "Steam" }) return true
+        val steam = File(pfx86, "Steam").takeIf { it.isDirectory } ?: return false
+        val steamChildren = steam.listFiles() ?: return false
+        return steamChildren.any { it.name != "userdata" }
     }
 
     private fun buildInstalledOnlyEntry(
@@ -786,6 +1001,11 @@ object ContainerStorageManager {
             }
 
             GameSource.CUSTOM_GAME -> null
+
+            else -> when (target) {
+                MoveTarget.INTERNAL -> StoreGames.internalRoot(context, gameSource).path
+                MoveTarget.EXTERNAL -> StoreGames.externalRoot(gameSource).path
+            }
         }
     }
 
@@ -806,6 +1026,7 @@ object ContainerStorageManager {
             GameSource.EPIC -> listOf(EpicConstants.internalEpicGamesPath(context))
             GameSource.AMAZON -> listOf(AmazonConstants.internalAmazonGamesPath(context))
             GameSource.CUSTOM_GAME -> emptyList()
+            else -> listOf(StoreGames.internalRoot(context, gameSource).path)
         }
 
         if (internalRoots.any { root -> isPathWithin(normalizedPath, root) }) {
@@ -829,6 +1050,7 @@ object ContainerStorageManager {
                 GameSource.EPIC -> if (PrefManager.externalStoragePath.isNotBlank()) add(EpicConstants.externalEpicGamesPath())
                 GameSource.AMAZON -> if (PrefManager.externalStoragePath.isNotBlank()) add(AmazonConstants.externalAmazonGamesPath())
                 GameSource.CUSTOM_GAME -> Unit
+                else -> if (PrefManager.externalStoragePath.isNotBlank()) add(StoreGames.externalRoot(gameSource).path)
             }
 
             inferExternalInstallRoot(gameSource, normalizedPath)?.let(::add)
@@ -850,6 +1072,7 @@ object ContainerStorageManager {
             GameSource.EPIC -> listOf("Epic", "games")
             GameSource.AMAZON -> listOf("Amazon", "games")
             GameSource.CUSTOM_GAME -> emptyList()
+            else -> listOf(gameSource.name, "games")
         }
         if (expectedRootSegments.isEmpty()) return null
 
@@ -931,47 +1154,11 @@ object ContainerStorageManager {
         }
     }
 
-    internal fun getContainerDirectorySize(root: Path): Long {
-        if (!Files.isDirectory(root)) return 0L
-
-        var totalBytes = 0L
-        runCatching {
-            Files.walkFileTree(
-                root,
-                object : SimpleFileVisitor<Path>() {
-                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                        if (attrs.isRegularFile && hardLinkCount(file) > 1) return FileVisitResult.CONTINUE
-                        totalBytes += attrs.size()
-                        return FileVisitResult.CONTINUE
-                    }
-
-                    override fun visitFileFailed(file: Path, exc: java.io.IOException?): FileVisitResult {
-                        Timber.tag("ContainerStorageManager").w(exc, "Failed to size file: $file")
-                        return FileVisitResult.CONTINUE
-                    }
-                },
-            )
-        }.onFailure {
-            Timber.tag("ContainerStorageManager").w(it, "Failed to calculate size for $root")
-        }
-
-        return totalBytes
-    }
-
-    private fun hardLinkCount(file: Path): Int =
-        runCatching { (Files.getAttribute(file, "unix:nlink", LinkOption.NOFOLLOW_LINKS) as Number).toInt() }
-            .getOrDefault(1)
+    internal fun getContainerDirectorySize(root: Path): Long = StorageUtils.directorySizeOnDisk(root)
 
     internal fun normalizeContainerId(containerId: String): String = containerId.substringBefore("(")
 
-    internal fun detectGameSource(containerId: String): GameSource? = when {
-        containerId.startsWith("STEAM_") -> GameSource.STEAM
-        containerId.startsWith("CUSTOM_GAME_") -> GameSource.CUSTOM_GAME
-        containerId.startsWith("GOG_") -> GameSource.GOG
-        containerId.startsWith("EPIC_") -> GameSource.EPIC
-        containerId.startsWith("AMAZON_") -> GameSource.AMAZON
-        else -> null
-    }
+    internal fun detectGameSource(containerId: String): GameSource? = GameSource.fromContainerId(containerId)
 
     internal fun extractGameId(containerId: String): Int? = containerId.substringAfterLast('_').toIntOrNull()
 
@@ -1033,6 +1220,16 @@ object ContainerStorageManager {
                     name = game?.title,
                     installPath = game?.installPath,
                     iconUrl = game?.artUrl.orEmpty(),
+                    known = game != null,
+                )
+            }
+
+            else -> {
+                val game = StoreGames.game(gameId)
+                ResolvedGame(
+                    name = game?.title,
+                    installPath = game?.installPath?.ifEmpty { null },
+                    iconUrl = game?.iconUrl.orEmpty(),
                     known = game != null,
                 )
             }

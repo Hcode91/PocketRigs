@@ -19,14 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +54,7 @@ import app.gamenative.steamcontroller.EditHaptics
 import app.gamenative.steamcontroller.EditMenuSlot
 import app.gamenative.steamcontroller.EditTrigger
 import app.gamenative.steamcontroller.GyroEditMode
+import app.gamenative.steamcontroller.GyroSpace
 import app.gamenative.steamcontroller.OutputKind
 import app.gamenative.steamcontroller.TriggerEditMode
 import app.gamenative.steamcontroller.ScConfigStore
@@ -69,6 +66,13 @@ import app.gamenative.steamcontroller.ScEditableProfile
 import app.gamenative.steamcontroller.ScEditableSet
 import app.gamenative.steamcontroller.ScProfile
 import app.gamenative.steamcontroller.ScSource
+import app.gamenative.ui.component.RingTextButton
+import app.gamenative.ui.component.ThemedSlider
+import app.gamenative.ui.theme.PluviaTheme
+import app.gamenative.ui.theme.ThemedAlertDialog
+import app.gamenative.ui.theme.ThemedDialogSurface
+import app.gamenative.ui.theme.ThemedDropdownMenu
+import app.gamenative.ui.theme.ThemedDropdownMenuItem
 import com.winlator.xserver.Pointer
 import com.winlator.xserver.XKeycode
 
@@ -121,7 +125,7 @@ fun SteamControllerBindingEditorDialog(containerId: String, onDismiss: () -> Uni
     var renamingMenu by remember { mutableStateOf<Pair<String, ScMenuLocation>?>(null) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
+        ThemedDialogSurface(
             modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = 640.dp).padding(8.dp),
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
@@ -378,14 +382,16 @@ fun SteamControllerBindingEditorDialog(containerId: String, onDismiss: () -> Uni
         )
     }
     if (showHelp) {
-        AlertDialog(
+        val helpScroll = rememberScrollState()
+        ThemedAlertDialog(
             onDismissRequest = { showHelp = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.dialogScrollKeys(helpScroll),
+            containerColor = PluviaTheme.menuColor(MaterialTheme.colorScheme.surface),
             tonalElevation = 0.dp,
             shape = MaterialTheme.shapes.large,
             title = { Text("Steam Controller bindings — help") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.verticalScroll(helpScroll), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Navigation controls are rendered from the fixed [ScMenuNav] table using the app's own Xbox
                     // glyphs, so they always match what the buttons actually do (and look like the rest of the app).
                     Text("Navigating this menu", style = MaterialTheme.typography.labelLarge)
@@ -401,7 +407,9 @@ fun SteamControllerBindingEditorDialog(containerId: String, onDismiss: () -> Uni
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { showHelp = false }) { Text("Close") } },
+            confirmButton = { RingTextButton(onClick = { showHelp = false }) { Text("Close") } },
+            titleContentColor = PluviaTheme.dialogTitleColor,
+            textContentColor = PluviaTheme.dialogTextColor,
         )
     }
 }
@@ -456,14 +464,34 @@ private fun summarizeTrigger(t: EditTrigger?, click: EditBinding?): String {
     }
 }
 
+/** Physical inputs offered in the gyro button-chord picker: every bindable button plus the four touch surfaces. */
+private val GYRO_CHORD_INPUTS: List<Pair<Int, String>> = ScSource.entries.map { it.bit to it.label } + listOf(
+    TritonProtocol.BTN_LPAD_TOUCH to "Left Pad Touch", TritonProtocol.BTN_RPAD_TOUCH to "Right Pad Touch",
+    TritonProtocol.BTN_LSTICK_TOUCH to "Left Stick Touch", TritonProtocol.BTN_RSTICK_TOUCH to "Right Stick Touch",
+    TritonProtocol.BTN_QAM to "Quick Access",
+)
+
+private fun summarizeChord(mask: Int, all: Boolean): String {
+    val names = GYRO_CHORD_INPUTS.filter { (bit, _) -> mask and bit != 0 }.map { it.second }
+    return when {
+        names.isEmpty() -> "no buttons (always on)"
+        names.size == 1 -> names[0]
+        else -> names.joinToString(if (all) " + " else " or ")
+    }
+}
+
 private fun summarizeGyro(g: EditGyro?): String {
     fun g2(s: String) = s.lowercase().replace('_', ' ')
+    val gate = g?.let { if (it.gate == "CHORD") summarizeChord(it.gateChord, it.gateAll) else g2(it.gate) }
     val act = g2(g?.activation ?: "ENABLE")
+    // Only name the conversion style when it isn't the default Yaw.
+    val style = g?.space?.takeIf { it != GyroSpace.YAW.name }
+        ?.let { s -> ", " + (runCatching { GyroSpace.valueOf(s).label }.getOrDefault(s)) }.orEmpty()
     return when (g?.mode) {
         null -> "Inherit (default)"
         GyroEditMode.OFF -> "Off"
-        GyroEditMode.MOUSE -> "Mouse ($act, ${g2(g.gate)})"
-        GyroEditMode.JOYSTICK -> "Joystick (${g.outputStick.lowercase()}, $act, ${g2(g.gate)})"
+        GyroEditMode.MOUSE -> "Mouse ($act, $gate$style)"
+        GyroEditMode.JOYSTICK -> "Joystick (${g.outputStick.lowercase()}, $act, $gate$style)"
     }
 }
 
@@ -508,9 +536,9 @@ private fun TriggerPickerDialog(
         onApply(t, clickBind)
     }
 
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = doApply,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = PluviaTheme.menuColor(MaterialTheme.colorScheme.surface),
         tonalElevation = 0.dp,
         shape = MaterialTheme.shapes.large,
         title = { ScBackTitle("${side.label} behavior", onBack = doApply, style = MaterialTheme.typography.headlineSmall) },
@@ -548,6 +576,8 @@ private fun TriggerPickerDialog(
             }
         },
         confirmButton = {},
+        titleContentColor = PluviaTheme.dialogTitleColor,
+        textContentColor = PluviaTheme.dialogTextColor,
     )
 
     // Nested command picker for whichever stage is being bound (reuses the Phase-3 picker; no activator on a stage).
@@ -581,6 +611,8 @@ private fun GyroPickerDialog(current: EditGyro, onDismiss: () -> Unit, onApply: 
     var modeKey by remember { mutableStateOf(current.mode.name) }
     var sens by remember { mutableIntStateOf(current.sensitivityPct) }
     var gate by remember { mutableStateOf(current.gate) }
+    var gateChord by remember { mutableIntStateOf(current.gateChord) }
+    var gateAll by remember { mutableStateOf(current.gateAll) }
     var activation by remember { mutableStateOf(current.activation) }
     var accel by remember { mutableStateOf(current.accel) }
     var mixer by remember { mutableIntStateOf(current.hvMixerPct) }
@@ -591,22 +623,29 @@ private fun GyroPickerDialog(current: EditGyro, onDismiss: () -> Unit, onApply: 
     var powerCurve by remember { mutableIntStateOf(current.powerCurvePct) }
     var outMax by remember { mutableIntStateOf(current.outputMaxPct) }
     var lockEdges by remember { mutableStateOf(current.lockAtEdges) }
+    var space by remember { mutableStateOf(current.space) }
+    var rollScale by remember { mutableIntStateOf(current.rollScalePct) }
+    var sampleAngle by remember { mutableIntStateOf(current.sampleAngle) }
+    var dots by remember { mutableIntStateOf(current.dotsPer360) }
+    var degreeSens by remember { mutableIntStateOf(current.degreeSensPct) }
     val mode = runCatching { GyroEditMode.valueOf(modeKey) }.getOrNull()
     val nav = remember { ScNavState() }
     // Auto-save: Back (B) / scrim commit the staged config — no Apply/Cancel row (matches the no-Save directive).
     val doApply = {
         if (modeKey == inherit) onApply(null)
         else onApply(current.copy(
-            mode = mode ?: GyroEditMode.MOUSE, sensitivityPct = sens, gate = gate, activation = activation,
+            mode = mode ?: GyroEditMode.MOUSE, sensitivityPct = sens, gate = gate, gateChord = gateChord, gateAll = gateAll, activation = activation,
             accel = accel, hvMixerPct = mixer, speedDeadzone = speedDz, precisionSpeed = precision,
             deflection = deflection, outputStick = outStick, powerCurvePct = powerCurve,
             outputMaxPct = outMax, lockAtEdges = lockEdges,
+            space = space, rollScalePct = rollScale, sampleAngle = sampleAngle,
+            dotsPer360 = dots, degreeSensPct = degreeSens,
         ))
     }
 
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = doApply,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = PluviaTheme.menuColor(MaterialTheme.colorScheme.surface),
         tonalElevation = 0.dp,
         shape = MaterialTheme.shapes.large,
         title = { ScBackTitle("Gyro behavior", onBack = doApply, style = MaterialTheme.typography.headlineSmall) },
@@ -616,7 +655,10 @@ private fun GyroPickerDialog(current: EditGyro, onDismiss: () -> Unit, onApply: 
                 // Sensitivity + gate + activation apply to BOTH mouse and joystick gyro.
                 if (mode == GyroEditMode.MOUSE || mode == GyroEditMode.JOYSTICK) {
                     Spacer(Modifier.height(8.dp))
-                    AnalogSlider("Sensitivity", sens, 25, 400, "%", nav = nav, navLine = 1) { sens = it }
+                    // A calibrated gyro mouse (Dots per 360° > 0) takes its speed from the two calibration sliders.
+                    if (mode == GyroEditMode.JOYSTICK || dots == 0) {
+                        AnalogSlider("Sensitivity", sens, 25, 400, "%", nav = nav, navLine = 1) { sens = it }
+                    }
                     Spacer(Modifier.height(8.dp))
                     // "Gyro Enable/Suppress/Toggle" — what the gate button DOES.
                     LabeledDropdown(
@@ -640,6 +682,7 @@ private fun GyroPickerDialog(current: EditGyro, onDismiss: () -> Unit, onApply: 
                             "L3" to "Left stick click", "R3" to "Right stick click",
                             "RIGHT_PAD_TOUCH" to "Right pad touch", "LEFT_PAD_TOUCH" to "Left pad touch",
                             "ANY_TOUCH" to "Any pad/stick touch", "ALL_TOUCH" to "All surfaces touched",
+                            "CHORD" to "Button chord (pick below)",
                         ),
                         gate, nav = nav, navLine = 3,
                     ) { gate = it }
@@ -673,10 +716,47 @@ private fun GyroPickerDialog(current: EditGyro, onDismiss: () -> Unit, onApply: 
                     AnalogSlider("Speed deadzone", speedDz, 0, 3000, "", nav = nav, navLine = 6) { speedDz = it }
                     Spacer(Modifier.height(8.dp))
                     AnalogSlider("Precision speed", precision, 0, 8000, "", nav = nav, navLine = 7) { precision = it }
+                    // Steam's angle calibration: pixels = degrees turned × degree sensitivity × dots per 360° / 360.
+                    Spacer(Modifier.height(8.dp))
+                    AnalogSlider("Dots per 360° (0 = off)", dots, 0, 32000, "", nav = nav, navLine = 8) { dots = it }
+                    if (dots > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        AnalogSlider("Degree sensitivity ×100", degreeSens, 0, 3000, "", nav = nav, navLine = 9) { degreeSens = it }
+                    }
+                }
+                // Steam "3DOF to 2D Conversion Style" — which rotation counts as horizontal. Mouse and joystick.
+                if (mode == GyroEditMode.MOUSE || mode == GyroEditMode.JOYSTICK) {
+                    Spacer(Modifier.height(8.dp))
+                    LabeledDropdown("Conversion style", GyroSpace.entries.map { it.name to it.label },
+                        space, nav = nav, navLine = 20) { space = it }
+                    if (space == GyroSpace.LOCAL.name) {
+                        Spacer(Modifier.height(8.dp))
+                        AnalogSlider("Primary axis offset", sampleAngle, -180, 180, "°", nav = nav, navLine = 21) { sampleAngle = it }
+                    }
+                    if (space == GyroSpace.YAW_ROLL.name || space == GyroSpace.LOCAL.name) {
+                        Spacer(Modifier.height(8.dp))
+                        AnalogSlider(if (space == GyroSpace.LOCAL.name) "Complementary axis (roll)" else "Roll contribution",
+                            rollScale, -100, 100, "%", nav = nav, navLine = 22) { rollScale = it }
+                    }
+                    // "Choose Gyro Button(s)" multi-select + "Multiple Gyro Button Behavior" (Any vs All). Last in the
+                    // dialog because nav lines must stay in visual order.
+                    if (gate == "CHORD") {
+                        Spacer(Modifier.height(8.dp))
+                        ScSectionHeader("Gyro buttons: ${summarizeChord(gateChord, gateAll)}")
+                        LabeledDropdown("Multiple buttons", listOf("false" to "Any one held", "true" to "All held together"),
+                            gateAll.toString(), nav = nav, navLine = 30) { gateAll = it.toBoolean() }
+                        GYRO_CHORD_INPUTS.forEachIndexed { i, (bit, label) ->
+                            AnalogToggle(label, gateChord and bit != 0, nav = nav, navLine = 31 + i) { on ->
+                                gateChord = if (on) gateChord or bit else gateChord and bit.inv()
+                            }
+                        }
+                    }
                 }
             }
         },
         confirmButton = {},
+        titleContentColor = PluviaTheme.dialogTitleColor,
+        textContentColor = PluviaTheme.dialogTextColor,
     )
 }
 
@@ -690,9 +770,9 @@ private fun HapticsDialog(current: EditHaptics, onDismiss: () -> Unit, onApply: 
     // Auto-save: Back (B) / scrim commit the staged config — no Apply/Cancel row (matches the no-Save directive).
     val doApply = { onApply(current.copy(enabled = enabled, leftPadEnabled = left, rightPadEnabled = right, detentStep = detent)) }
 
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = doApply,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = PluviaTheme.menuColor(MaterialTheme.colorScheme.surface),
         tonalElevation = 0.dp,
         shape = MaterialTheme.shapes.large,
         title = { ScBackTitle("Haptics", onBack = doApply, style = MaterialTheme.typography.headlineSmall) },
@@ -713,6 +793,8 @@ private fun HapticsDialog(current: EditHaptics, onDismiss: () -> Unit, onApply: 
             }
         },
         confirmButton = {},
+        titleContentColor = PluviaTheme.dialogTitleColor,
+        textContentColor = PluviaTheme.dialogTextColor,
     )
 }
 
@@ -796,11 +878,11 @@ private fun BindingPickerDialog(
         )
     }
 
-    AlertDialog(
+    ThemedAlertDialog(
         modifier = Modifier.fillMaxWidth(0.95f),
         properties = DialogProperties(usePlatformDefaultWidth = false),
         onDismissRequest = doApply,  // scrim tap / system back also commits (auto-save)
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = PluviaTheme.menuColor(MaterialTheme.colorScheme.surface),
         tonalElevation = 0.dp,
         shape = MaterialTheme.shapes.large,
         title = { ScBackTitle(title, onBack = doApply, style = MaterialTheme.typography.headlineSmall) },
@@ -950,6 +1032,8 @@ private fun BindingPickerDialog(
             }
         },
         confirmButton = {},
+        titleContentColor = PluviaTheme.dialogTitleColor,
+        textContentColor = PluviaTheme.dialogTextColor,
     )
 }
 
@@ -1153,15 +1237,17 @@ private fun <T> LabeledDropdown(
         } else {
             row()
         }
-        DropdownMenu(
+        ThemedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 360.dp).background(MaterialTheme.colorScheme.surface),
+            modifier = Modifier.heightIn(max = 360.dp).background(PluviaTheme.menuColor(MaterialTheme.colorScheme.surface)),
+            containerColor = PluviaTheme.menuContainerColor,
         ) {
             options.forEach { (value, lbl) ->
-                DropdownMenuItem(
+                ThemedDropdownMenuItem(
                     text = { Text(lbl, fontWeight = if (value == selected) FontWeight.Bold else FontWeight.Normal) },
                     onClick = { onSelected(value); expanded = false },
+                    colors = PluviaTheme.menuItemColors(),
                 )
             }
         }
@@ -1195,8 +1281,8 @@ private fun EditActivator.timingLabel(): String? = when (this) {
 
 /** Default ms for an activator's timing (used when the binding's activatorMs is 0). */
 private fun EditActivator.defaultMs(): Int = when (this) {
-    EditActivator.DOUBLE_PRESS -> 300
-    EditActivator.LONG_PRESS -> 500
+    EditActivator.DOUBLE_PRESS -> 190 // Steam defaults: Double Tap Time 190 ms, Long Press Time 450 ms
+    EditActivator.LONG_PRESS -> 450
     EditActivator.TURBO -> 80
     else -> 0
 }
@@ -1364,11 +1450,11 @@ private fun AnalogPickerDialog(
     // Auto-save: Back (B) / scrim commit the staged config — no Apply/Cancel row (matches the no-Save directive).
     val doApply = { if (modeKey == inherit) onApply(null, clickBind) else onApply(build(), clickBind) }
 
-    AlertDialog(
+    ThemedAlertDialog(
         modifier = Modifier.fillMaxWidth(0.95f),
         properties = DialogProperties(usePlatformDefaultWidth = false),
         onDismissRequest = doApply,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = PluviaTheme.menuColor(MaterialTheme.colorScheme.surface),
         tonalElevation = 0.dp,
         shape = MaterialTheme.shapes.large,
         title = { ScBackTitle("${surface.label} behavior", onBack = doApply, style = MaterialTheme.typography.headlineSmall) },
@@ -1457,6 +1543,8 @@ private fun AnalogPickerDialog(
             }
         },
         confirmButton = {},
+        titleContentColor = PluviaTheme.dialogTitleColor,
+        textContentColor = PluviaTheme.dialogTextColor,
     )
 
     // Nested command picker for a slot / the radial center / a d-pad direction.
@@ -1542,7 +1630,7 @@ private fun AnalogSlider(
         // Inset the content so the nav-selection ring hugs the row edge without overlapping the label/slider.
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             Text("$label: $value$suffix" + if (nav != null) "   ◀ ▶" else "", style = MaterialTheme.typography.labelMedium)
-            Slider(value = value.toFloat(), onValueChange = { onChange(it.toInt()) }, valueRange = min.toFloat()..max.toFloat())
+            ThemedSlider(value = value.toFloat(), onValueChange = { onChange(it.toInt()) }, valueRange = min.toFloat()..max.toFloat(), colors = PluviaTheme.sliderColors())
         }
     }
     if (nav != null) {

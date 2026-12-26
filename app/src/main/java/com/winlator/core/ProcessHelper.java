@@ -200,6 +200,11 @@ public abstract class ProcessHelper {
     }
 
     public static String execWithOutput(String command, String[] envp, File workingDir, boolean includeStderr, int timeoutSeconds) {
+        return execWithOutput(command, envp, workingDir, includeStderr, timeoutSeconds, null);
+    }
+
+    // onLine gets every stdout and stderr line as it arrives, on the reader threads.
+    public static String execWithOutput(String command, String[] envp, File workingDir, boolean includeStderr, int timeoutSeconds, Callback<String> onLine) {
         StringBuilder output = new StringBuilder();
         final StringBuilder stdoutBuf = new StringBuilder();
         final StringBuilder stderrBuf = new StringBuilder();
@@ -229,7 +234,10 @@ public abstract class ProcessHelper {
             stdoutDrainer = new Thread(() -> {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(stdoutStream))) {
                     String l;
-                    while ((l = r.readLine()) != null) stdoutBuf.append(l).append("\n");
+                    while ((l = r.readLine()) != null) {
+                        stdoutBuf.append(l).append("\n");
+                        if (onLine != null) onLine.call(l);
+                    }
                 } catch (IOException ignored) {}
             }, "stdout-drainer");
             stdoutDrainer.setDaemon(true);
@@ -241,6 +249,7 @@ public abstract class ProcessHelper {
                     String l;
                     while ((l = r.readLine()) != null) {
                         if (includeStderr) stderrBuf.append(l).append("\n");
+                        if (onLine != null) onLine.call(l);
                     }
                 } catch (IOException ignored) {}
             }, "stderr-drainer");
@@ -314,10 +323,7 @@ public abstract class ProcessHelper {
 
             process = Runtime.getRuntime().exec(splitCommand(command), envp, workingDir);
 
-            Field pidField = process.getClass().getDeclaredField("pid");
-            pidField.setAccessible(true);
-            pid = pidField.getInt(process);
-            pidField.setAccessible(false);
+            pid = pidOf(process);
 
             if (!debugCallbacks.isEmpty()) {
                 createDebugThread(process.getInputStream());
@@ -335,6 +341,17 @@ public abstract class ProcessHelper {
             if (terminationCallback != null) terminationCallback.call(-1);
         }
         return pid;
+    }
+
+    public static int pidOf(java.lang.Process process) throws ReflectiveOperationException {
+        try {
+            Object pid = java.lang.Process.class.getMethod("pid").invoke(process);
+            return Math.toIntExact(((Number) pid).longValue());
+        } catch (NoSuchMethodException e) {
+            Field pidField = process.getClass().getDeclaredField("pid");
+            pidField.setAccessible(true);
+            return pidField.getInt(process);
+        }
     }
 
     public static java.lang.Process startProcess(String command, String[] envp, File workingDir) {
@@ -580,6 +597,35 @@ public abstract class ProcessHelper {
         int affinityMask = 0;
         for (int i = from; i < to; i++) affinityMask |= (int)Math.pow(2, i);
         return affinityMask;
+    }
+
+    /** True while a wineserver is serving a prefix; a `wineserver -k` / `-w` client does not count. */
+    public static boolean isWineServerRunning() {
+        String[] pids = new File("/proc").list((dir, name) -> name.matches("[0-9]+"));
+        if (pids == null) return false;
+        for (String pid : pids) {
+            String cmdline;
+            try (FileInputStream in = new FileInputStream("/proc/" + pid + "/cmdline")) {
+                byte[] buffer = new byte[1024];
+                int read = in.read(buffer);
+                if (read <= 0) continue;
+                cmdline = new String(buffer, 0, read);
+            }
+            catch (IOException e) {
+                continue;
+            }
+            if (isWineServerCmdline(cmdline.split("\0"))) return true;
+        }
+        return false;
+    }
+
+    static boolean isWineServerCmdline(String[] args) {
+        boolean server = false;
+        for (String arg : args) {
+            if (arg.equals("wineserver") || arg.endsWith("/wineserver")) server = true;
+            else if (server && (arg.equals("-k") || arg.equals("-w"))) return false;
+        }
+        return server;
     }
 
     public static ArrayList<String> listRunningWineProcesses(){

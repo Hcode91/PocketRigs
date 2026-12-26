@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package app.gamenative.ui.screen.library.components
 
 import android.content.res.Configuration
@@ -11,8 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -40,30 +44,35 @@ import androidx.compose.material.icons.automirrored.filled.AirplaneTicket
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.StarHalf
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,31 +81,55 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.R
+import app.gamenative.api.AccountApi
+import app.gamenative.billing.Membership
 import app.gamenative.data.SteamFriend
 import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
 import app.gamenative.service.SteamService
-import app.gamenative.ui.component.dialog.SupportersDialog
+import app.gamenative.ui.component.GamepadButton
+import app.gamenative.ui.component.GamepadButtonBadge
+import app.gamenative.ui.component.RingIconButton
+import app.gamenative.ui.component.focusOnNavigationKey
+import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.screen.PluviaScreen
+import app.gamenative.ui.screen.settings.ThemeManagerDialog
 import app.gamenative.ui.screen.support.SupportReplyWatcher
+import app.gamenative.ui.theme.MenuColorScope
 import app.gamenative.ui.theme.PluviaTheme
+import app.gamenative.ui.theme.ThemedDropdownMenu
+import app.gamenative.ui.theme.contentColor
+import app.gamenative.ui.theme.themePanelLayers
+import app.gamenative.ui.theme.themedFocusRow
+import app.gamenative.ui.theme.themedPanelColor
+import app.gamenative.ui.theme.themedRowFocus
+import app.gamenative.ui.trackMembershipPrompt
+import app.gamenative.ui.util.MenuSoundOnOpenChange
 import app.gamenative.ui.util.SteamIconImage
 import app.gamenative.ui.util.adaptivePanelWidth
 import app.gamenative.ui.util.shouldShowGamepadUI
 import app.gamenative.utils.LauncherOrientation
 import app.gamenative.utils.getAvatarURL
 import `in`.dragonbra.javasteam.enums.EPersonaState
+import app.gamenative.service.store.StoreAdapters
+import app.gamenative.service.store.StoreGames
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -124,24 +157,28 @@ private fun SystemMenuItem(
         ),
         label = "menuItemScale",
     )
+    val rowFocus = themedRowFocus()
 
     val backgroundColor = when {
-        isFocused -> MaterialTheme.colorScheme.primaryContainer
+        isFocused && rowFocus == null -> MaterialTheme.colorScheme.primaryContainer
         else -> Color.Transparent
     }
 
     val contentColor = when {
         isDestructive && isFocused -> MaterialTheme.colorScheme.error
         isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
-        isFocused -> MaterialTheme.colorScheme.onPrimaryContainer
+        isFocused -> rowFocus?.onFill ?: MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
 
     Box(
         modifier = modifier
+            .then(if (rowFocus != null) Modifier.fillMaxWidth() else Modifier)
             .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(PluviaTheme.shape(16.dp))
             .background(backgroundColor)
+            .then(if (rowFocus != null) Modifier.themedFocusRow(rowFocus.copy(ring = null), isFocused, PluviaTheme.shape(16.dp)) else Modifier)
+            .focusRing(interactionSource, PluviaTheme.shape(16.dp), width = 2.dp)
             .focusRequester(focusRequester)
             .selectable(
                 selected = isFocused,
@@ -202,7 +239,7 @@ private fun StatusOption(
     )
 
     val backgroundColor = when {
-        isFocused -> MaterialTheme.colorScheme.primaryContainer
+        isFocused -> PluviaTheme.menuFocusColor(MaterialTheme.colorScheme.primaryContainer)
         isSelected -> MaterialTheme.colorScheme.surfaceContainerHighest
         else -> Color.Transparent
     }
@@ -211,8 +248,9 @@ private fun StatusOption(
         modifier = modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(PluviaTheme.shape(12.dp))
             .background(backgroundColor)
+            .focusRing(interactionSource, PluviaTheme.shape(12.dp), width = 2.dp)
             .selectable(
                 selected = isFocused,
                 interactionSource = interactionSource,
@@ -232,7 +270,7 @@ private fun StatusOption(
             text = text,
             style = MaterialTheme.typography.bodyLarge,
             color = if (isFocused) {
-                MaterialTheme.colorScheme.onPrimaryContainer
+                PluviaTheme.onMenuFocusColor(MaterialTheme.colorScheme.onPrimaryContainer)
             } else {
                 MaterialTheme.colorScheme.onSurface
             },
@@ -249,6 +287,9 @@ private fun StatusOption(
         }
     }
 }
+
+/** A window shorter than this, a phone in landscape with its system bars for one, gets a tighter panel. */
+private const val SHORT_WINDOW_DP = 450
 
 /**
  * Full-screen System Menu
@@ -274,15 +315,29 @@ fun SystemMenu(
     onAmazonLogoutClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    MenuSoundOnOpenChange(isOpen)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val firstItemFocusRequester = remember { FocusRequester() }
     val rotateFocusRequester = remember { FocusRequester() }
     val profileFocusRequester = remember { FocusRequester() }
+    val membershipFocusRequester = remember { FocusRequester() }
+    val currentIsOpen by rememberUpdatedState(isOpen)
+    // The profile card scrolls with the items, so a short screen can give the whole panel to the list.
+    val listScroll = rememberScrollState()
+    val cardIntoView = remember { BringIntoViewRequester() }
+
+    val showMembershipRow = Membership.isMember() || Membership.tierKnown()
+
+    LaunchedEffect(isOpen) {
+        if (isOpen && PrefManager.gameNativeSignedIn.value) AccountApi.fetchAccount()
+    }
 
     var persona by remember { mutableStateOf<SteamFriend?>(null) }
     var selectedStatus by remember(persona) { mutableStateOf(persona?.state ?: EPersonaState.Online) }
-    var showSupporters by remember { mutableStateOf(false) }
+    var showMembership by remember { mutableStateOf(false) }
+    var showThemeManager by rememberSaveable { mutableStateOf(false) }
     var showStatusPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -320,7 +375,17 @@ fun SystemMenu(
         onDismiss()
     }
 
-    SupportersDialog(visible = showSupporters, onDismiss = { showSupporters = false })
+    MembershipSheet(
+        visible = showMembership,
+        onDismiss = { showMembership = false },
+    )
+    if (showThemeManager) {
+        // Material pads small controls to a 48dp touch target; the focus outline is drawn on
+        // those padded bounds, so without this it is larger than the control it surrounds.
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            ThemeManagerDialog(open = true, onDismiss = { showThemeManager = false })
+        }
+    }
 
     val colorOnline = PluviaTheme.colors.statusInstalled
     val colorAway = PluviaTheme.colors.statusAway
@@ -335,7 +400,7 @@ fun SystemMenu(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().focusOnNavigationKey(firstItemFocusRequester, enabled = isOpen)) {
         // Backdrop
         AnimatedVisibility(
             visible = isOpen,
@@ -377,16 +442,18 @@ fun SystemMenu(
                 modifier = Modifier
                     .width(adaptivePanelWidth(380.dp))
                     .fillMaxHeight(),
-                shape = RoundedCornerShape(topStart = 32.dp, bottomStart = 32.dp),
-                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(topStart = PluviaTheme.radius(32.dp), bottomStart = PluviaTheme.radius(32.dp)),
+                color = themedPanelColor(MaterialTheme.colorScheme.surface),
                 tonalElevation = 8.dp,
                 shadowElevation = 24.dp,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .themePanelLayers()
                         .statusBarsPadding()
-                        .padding(24.dp),
+                        .padding(if (LocalConfiguration.current.screenHeightDp < SHORT_WINDOW_DP) 16.dp else 24.dp)
+                        .trapFocusWhile { currentIsOpen },
                 ) {
                     // Header with close button
                     Row(
@@ -407,13 +474,13 @@ fun SystemMenu(
                             val isAutoOrientation = !LauncherOrientation.isConcrete(
                                 LauncherOrientation.stored(),
                             )
-                            IconButton(
+                            RingIconButton(
                                 onClick = {
                                     PluviaApp.events.emit(AndroidEvent.RotateLauncherOrientation)
                                 },
                                 modifier = Modifier
                                     .focusRequester(rotateFocusRequester)
-                                    .focusProperties { down = firstItemFocusRequester },
+                                    .focusProperties { down = profileFocusRequester },
                                 colors = if (isAutoOrientation) {
                                     IconButtonDefaults.iconButtonColors(
                                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -430,62 +497,90 @@ fun SystemMenu(
                                     contentDescription = stringResource(R.string.toggle_orientation),
                                 )
                             }
-                            IconButton(onClick = onDismiss) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.options_panel_close),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            Box {
+                                RingIconButton(onClick = onDismiss) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.options_panel_close),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                // The controller button that closes the menu.
+                                if (shouldShowGamepadUI()) {
+                                    GamepadButtonBadge(
+                                        button = GamepadButton.B,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(2.dp)
+                                            .size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(listScroll),
+                    ) {
                     // Profile section
                     val profileInteractionSource = remember { MutableInteractionSource() }
                     val isProfileFocused by profileInteractionSource.collectIsFocusedAsState()
-                    val profileScale by animateFloatAsState(
-                        targetValue = if (isProfileFocused) 1.02f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                        label = "profileScale",
-                    )
+                    val profileFocus = themedRowFocus()
 
-                    Box {
+                    val member = showMembershipRow && Membership.isMember()
+                    val paidTier = showMembershipRow && Membership.isPaidTier(AccountApi.account.value?.tier)
+                    var cardWidthPx by remember { mutableIntStateOf(0) }
+                    val cardWidth = with(LocalDensity.current) { cardWidthPx.toDp() }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { cardWidthPx = it.width }
+                            // Focus on either row shows the whole card, not only that row.
+                            .bringIntoViewRequester(cardIntoView)
+                            .onFocusChanged { if (it.hasFocus) scope.launch { cardIntoView.bringIntoView() } }
+                            .clip(PluviaTheme.shape(16.dp))
+                            .then(profileCardLook(member)),
+                    ) {
+                        // The status menu opens under the profile row, not under the plan strip.
+                        Box {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .scale(profileScale)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (isProfileFocused) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                )
+                                // Inset like the plan strip, so the focus fill and ring stay inside the card.
+                                .padding(4.dp)
+                                .clip(PluviaTheme.shape(12.dp))
                                 .then(
-                                    if (isProfileFocused) {
-                                        Modifier.border(
-                                            2.dp,
-                                            MaterialTheme.colorScheme.primary,
-                                            RoundedCornerShape(16.dp),
-                                        )
+                                    if (profileFocus != null) {
+                                        Modifier.themedFocusRow(profileFocus.copy(ring = null), isProfileFocused, PluviaTheme.shape(12.dp))
                                     } else {
-                                        Modifier
+                                        Modifier.background(
+                                            if (isProfileFocused) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
                                     },
                                 )
+                                .focusRing(profileInteractionSource, PluviaTheme.shape(12.dp), width = 2.dp)
                                 .focusRequester(profileFocusRequester)
+                                // On the path between the header buttons and the plan strip, or the first item without one.
+                                .focusProperties {
+                                    up = rotateFocusRequester
+                                    down = if (showMembershipRow) membershipFocusRequester else firstItemFocusRequester
+                                }
                                 .selectable(
                                     selected = isProfileFocused,
                                     interactionSource = profileInteractionSource,
                                     indication = null,
                                     onClick = { if (!isOffline && SteamService.isLoggedIn) showStatusPicker = !showStatusPicker },
                                 )
-                                .padding(12.dp),
+                                .padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -494,7 +589,8 @@ fun SystemMenu(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .then(memberAvatarRing(member)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (persona?.avatarHash?.isNotEmpty() == true) {
@@ -514,13 +610,21 @@ fun SystemMenu(
 
                             // Name and status
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = persona?.name ?: stringResource(R.string.default_user_name),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = persona?.name ?: stringResource(R.string.default_user_name),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = profileFocus.contentColor(isProfileFocused, MaterialTheme.colorScheme.onSurface),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (paidTier) PlanPill()
+                                }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -538,7 +642,7 @@ fun SystemMenu(
                                             else -> selectedStatus.name
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = profileFocus.contentColor(isProfileFocused, MaterialTheme.colorScheme.onSurfaceVariant),
                                     )
                                 }
                             }
@@ -559,12 +663,14 @@ fun SystemMenu(
                         }
 
                         // Status picker dropdown
-                        androidx.compose.material3.DropdownMenu(
+                        MenuColorScope {
+                        ThemedDropdownMenu(
                             expanded = showStatusPicker,
                             onDismissRequest = { showStatusPicker = false },
+                            // As wide as the card, so it covers the plan strip whole.
                             modifier = Modifier
-                                .width(280.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                .width(if (cardWidthPx > 0) cardWidth else 280.dp)
+                                .background(PluviaTheme.menuColor(MaterialTheme.colorScheme.surfaceContainerHigh)),
                         ) {
                             Column(
                                 modifier = Modifier
@@ -597,6 +703,28 @@ fun SystemMenu(
                                 }
                             }
                         }
+                        }
+                        }
+
+                        if (showMembershipRow) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            )
+                            MembershipStrip(
+                                onSeePlans = {
+                                    trackMembershipPrompt("membership_prompt_clicked", "system_menu")
+                                    Membership.plansRequested.value = true
+                                    onDismiss()
+                                },
+                                onPlanDetails = { showMembership = true },
+                                focusRequester = membershipFocusRequester,
+                                modifier = Modifier.focusProperties {
+                                    up = profileFocusRequester
+                                    down = firstItemFocusRequester
+                                },
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -609,10 +737,7 @@ fun SystemMenu(
 
                     // Menu items
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .focusGroup(),
+                        modifier = Modifier.focusGroup(),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         SystemMenuItem(
@@ -622,8 +747,19 @@ fun SystemMenu(
                                 onNavigateRoute(PluviaScreen.Settings.route)
                                 onDismiss()
                             },
-                            modifier = Modifier.focusProperties { up = rotateFocusRequester },
+                            modifier = Modifier.focusProperties {
+                                up = if (showMembershipRow) membershipFocusRequester else profileFocusRequester
+                            },
                             focusRequester = firstItemFocusRequester,
+                        )
+
+                        SystemMenuItem(
+                            text = stringResource(R.string.themes_title),
+                            icon = Icons.Default.Palette,
+                            onClick = {
+                                showThemeManager = true
+                                onDismiss()
+                            },
                         )
 
                         SystemMenuItem(
@@ -643,7 +779,6 @@ fun SystemMenu(
                                 onDownloadsClick()
                                 onDismiss()
                             },
-                            focusRequester = firstItemFocusRequester,
                         )
 
                         SystemMenuItem(
@@ -652,12 +787,6 @@ fun SystemMenu(
                             onClick = {
                                 uriHandler.openUri("https://discord.gg/2hKv4VfZfE")
                             },
-                        )
-
-                        SystemMenuItem(
-                            text = stringResource(R.string.hall_of_fame),
-                            icon = Icons.AutoMirrored.Filled.StarHalf,
-                            onClick = { showSupporters = true },
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -764,22 +893,32 @@ fun SystemMenu(
                             },
                             isDestructive = amazonLoggedIn,
                         )
-                    }
 
-                    // Gamepad hint at bottom (only on expanded screens)
-                    if (shouldShowGamepadUI()) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.press_b_to_close),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        val storeGames by StoreGames.all.collectAsState()
+                        for (store in StoreAdapters.all) {
+                            val signedIn = remember(isOpen, storeGames) { store.isSignedIn(context) }
+                            val offered = remember(isOpen, storeGames) {
+                                StoreGames.availability(context, store.source) != StoreGames.Availability.UNAVAILABLE
+                            }
+                            if (signedIn || offered) SystemMenuItem(
+                                text = stringResource(
+                                    if (signedIn) R.string.store_sign_out_of else R.string.store_sign_in_to,
+                                    store.displayName,
+                                ),
+                                icon = if (signedIn) Icons.AutoMirrored.Filled.Logout else Icons.AutoMirrored.Filled.Login,
+                                onClick = {
+                                    if (signedIn) {
+                                        scope.launch { StoreGames.signOut(context, store.source) }
+                                    } else {
+                                        StoreGames.startSignIn(context, store.source)
+                                    }
+                                    onDismiss()
+                                },
+                                isDestructive = signedIn,
                             )
                         }
+                    }
+
                     }
                 }
             }
@@ -790,6 +929,8 @@ fun SystemMenu(
     LaunchedEffect(isOpen) {
         if (isOpen) {
             try {
+                // Open at the top, so the whole card shows above the focused first item.
+                listScroll.scrollTo(0)
                 firstItemFocusRequester.requestFocus()
             } catch (_: Exception) {
                 // TODO: Focus request may fail if composition is not ready

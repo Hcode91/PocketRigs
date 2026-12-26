@@ -65,6 +65,8 @@ object ContainerSlimmer {
         val wineVersion = config.optString("wineVersion", "").ifBlank { null }
         val basePrefix = config.optString("basePrefix", "")
         return when {
+            // Web games: no Windows files to share.
+            Container.CONTAINER_VARIANT_HTML5.equals(variant, ignoreCase = true) -> PrefixKind.UNKNOWN
             !Container.BIONIC.equals(variant, ignoreCase = true) -> PrefixKind.FULL_GLIBC
             WineInfo.isMainWineVersion(wineVersion) -> PrefixKind.FULL_BUILTIN_WINE
             basePrefix.isNotBlank() -> PrefixKind.SHARED
