@@ -139,6 +139,7 @@ object StoreAdapters {
     private val adapters: Map<GameSource, StoreAdapter> = listOf<StoreAdapter>(
         EaStore,
         UbisoftStoreAdapter,
+        IndieGalaStoreAdapter,
     ).associateBy { it.source }
 
     fun of(source: GameSource): StoreAdapter? = adapters[source]

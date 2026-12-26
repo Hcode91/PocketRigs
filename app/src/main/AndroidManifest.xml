@@ -160,6 +160,12 @@
             android:exported="false"
             android:theme="@style/Theme.Pluvia" />
 
+        <!-- IndieGala sign-in: IndieGala's own login page -->
+        <activity
+            android:name=".ui.screen.auth.IndieGalaLoginActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Pluvia" />
+
         <!-- Rockstar / Social Club sign-in (in-app WebView; the page needs a real browser
              because it runs reCAPTCHA Enterprise and adds its own Castle token) -->
         <activity

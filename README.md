@@ -19,6 +19,7 @@ It's experimental. Some games run well, some need their settings changed, and so
 ## What PocketRig adds
 
 - **itch.io:** browse the site inside the app, open the games you own there, and install Windows games straight to your library.
+- **IndieGala:** sign in on IndieGala's own page and your freebies and showcase games appear in their own tab, ready to install, update and play. PocketRig checks every file, and refuses a game whose file list was changed after release.
 - **DOS games:** a DOS tab with a built-in player (DOSBox Pure). Add a `.zip`, `.exe`, `.iso` or `.cue`, then play with touch controls or a controller. It has three save slots and can resume where you left off.
 - **Fast-forward:** run a game at up to 4× speed from the in-game menu. Experimental, and not for online games.
 - **Smaller containers:** see what each game's Windows setup takes up, clear caches, move games onto a shared base, and store identical runtime files once.
@@ -56,6 +57,7 @@ GitHub Actions builds an APK on every push to `master` or a `try/` branch, and p
 ## Credits
 
 - [GameNative](https://github.com/utkarshdalal/GameNative) by Utkarsh Dalal and contributors. If you like this app, [support them](https://ko-fi.com/gamenative).
+- [FreeCarnival](https://github.com/Gustash/FreeCarnival) (GPL-3.0) showed how IndieGala's downloads work, and [Lacro59's Playnite plugin](https://github.com/Lacro59/playnite-indiegala-plugin) (MIT) how to sign in through its website.
 - [DOSBox Pure](https://github.com/schellingb/dosbox-pure) and [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) run the DOS games.
 - Wine, Proton, Box64, FEX, DXVK, Mesa and the other projects listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 

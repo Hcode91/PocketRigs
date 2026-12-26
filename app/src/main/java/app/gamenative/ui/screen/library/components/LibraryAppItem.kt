@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -198,6 +199,7 @@ fun GameSourceIcon(
             GameSource.AMAZON -> rememberVectorPainter(Icons.Filled.Amazon) to "Amazon"
             GameSource.EA -> rememberVectorPainter(Icons.Filled.Ea) to "EA"
             GameSource.UBISOFT -> rememberVectorPainter(Icons.Filled.Ubisoft) to "Ubisoft"
+            GameSource.INDIEGALA -> rememberVectorPainter(Icons.Filled.CardGiftcard) to "IndieGala"
         }
         Icon(painter = painter, contentDescription = description, modifier = Modifier.size(iconSize.dp).alpha(0.7f))
     }

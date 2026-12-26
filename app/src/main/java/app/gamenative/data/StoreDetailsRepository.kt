@@ -57,6 +57,7 @@ object StoreDetailsRepository {
             GameSource.AMAZON,
             GameSource.EA,
             GameSource.UBISOFT,
+            GameSource.INDIEGALA,
             -> SteamUtils.steamLanguageForAppLocale(locale)
             GameSource.CUSTOM_GAME -> "none"
         }
@@ -96,6 +97,7 @@ object StoreDetailsRepository {
                 GameSource.AMAZON,
                 GameSource.EA,
                 GameSource.UBISOFT,
+                GameSource.INDIEGALA,
                 -> fetchSteamSupplement(libraryItem.name, locale)
                 GameSource.CUSTOM_GAME -> StoreGameDetails()
             }
@@ -326,6 +328,7 @@ private fun mergeStoreDetails(
     GameSource.AMAZON,
     GameSource.EA,
     GameSource.UBISOFT,
+    GameSource.INDIEGALA,
     -> local.mergedWith(fetched)
     else -> fetched.mergedWith(local)
 }

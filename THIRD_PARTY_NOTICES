@@ -732,3 +732,14 @@ General Public License for more details.
 
 The complete license text is `COPYING` in the source tree above, and at
 https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+---
+
+## IndieGala support (app.gamenative.service.indiegala)
+
+**Derived from:** FreeCarnival by Gustash, https://github.com/Gustash/FreeCarnival (GPL-3.0), whose
+account, file list and download protocol it follows; the website sign-in follows
+playnite-indiegala-plugin by Lacro59, https://github.com/Lacro59/playnite-indiegala-plugin (MIT)
+**License:** GPL-3.0 (same as this application)
+
+PocketRig is not made or endorsed by IndieGala.
