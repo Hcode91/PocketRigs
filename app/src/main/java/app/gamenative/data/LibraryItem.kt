@@ -11,6 +11,7 @@ enum class GameSource(val containerPrefix: String) {
     AMAZON("AMAZON_"),
     EA("EA_"),
     UBISOFT("UBISOFT_"),
+    BATTLENET("BATTLENET_"),
     ;
 
     // the container id prefix scheme (<containerPrefix><numericId>, e.g. "STEAM_440") lives ONLY here.
@@ -91,7 +92,7 @@ data class LibraryItem(
                     "${GOGGame.GOG_IMAGE_BASE_URL}/$iconHash"
                 }
             }
-            GameSource.EPIC, GameSource.AMAZON, GameSource.EA, GameSource.UBISOFT -> iconHash
+            GameSource.EPIC, GameSource.AMAZON, GameSource.EA, GameSource.UBISOFT, GameSource.BATTLENET -> iconHash
         }
 
     /** Numeric game ID extracted from the source-prefixed appId; returns 0 if parsing fails. */

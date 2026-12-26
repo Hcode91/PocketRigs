@@ -81,3 +81,9 @@
     native <methods>;
     public void throw_error(int);
 }
+
+# Battle.net downloader (libpocketbnet.so): Rust binds the native methods by name and calls the
+# listener back by method name.
+-keep class app.gamenative.service.battlenet.BattleNetNative { native <methods>; }
+-keep interface app.gamenative.service.battlenet.BattleNetInstallListener { *; }
+-keepclassmembers class * implements app.gamenative.service.battlenet.BattleNetInstallListener { public *; }

@@ -19,6 +19,7 @@ It's experimental. Some games run well, some need their settings changed, and so
 ## What PocketRig adds
 
 - **itch.io:** browse the site inside the app, open the games you own there, and install Windows games straight to your library.
+- **Battle.net:** sign in on Blizzard's own page, then download and start your Battle.net games without the Battle.net app. Experimental: each game asks you to sign in once, and online games with anti-cheat may refuse to run or put your account at risk.
 - **DOS games:** a DOS tab with a built-in player (DOSBox Pure). Add a `.zip`, `.exe`, `.iso` or `.cue`, then play with touch controls or a controller. It has three save slots and can resume where you left off.
 - **Fast-forward:** run a game at up to 4× speed from the in-game menu. Experimental, and not for online games.
 - **Smaller containers:** see what each game's Windows setup takes up, clear caches, move games onto a shared base, and store identical runtime files once.
@@ -56,6 +57,7 @@ GitHub Actions builds an APK on every push to `master` or a `try/` branch, and p
 ## Credits
 
 - [GameNative](https://github.com/utkarshdalal/GameNative) by Utkarsh Dalal and contributors. If you like this app, [support them](https://ko-fi.com/gamenative).
+- [DroidDeck](https://github.com/Droid-Deck/DroidDeck) (GPL-3.0) worked out Battle.net without its app. PocketRig's downloader, sign-in and launch code are ported from it. Thanks to xXJSONDeruloXx and kayakyakr, and to WinNative for the download core.
 - [DOSBox Pure](https://github.com/schellingb/dosbox-pure) and [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) run the DOS games.
 - Wine, Proton, Box64, FEX, DXVK, Mesa and the other projects listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 

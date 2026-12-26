@@ -1329,6 +1329,7 @@
     <string name="settings_accounts_signed_out">Not signed in</string>
     <string name="tab_ea" translatable="false">EA</string>
     <string name="tab_ubisoft" translatable="false">Ubisoft</string>
+    <string name="tab_battlenet" translatable="false">Battle.net</string>
     <string name="settings_accounts_store_title">%1$s account</string>
     <string name="store_preparing">Preparing %1$s…</string>
     <string name="store_launch_failed_title">%1$s could not start the game</string>

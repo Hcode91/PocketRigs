@@ -160,6 +160,12 @@
             android:exported="false"
             android:theme="@style/Theme.Pluvia" />
 
+        <!-- Battle.net sign-in: Blizzard's own login page, which ends on a ticket for the game -->
+        <activity
+            android:name=".ui.screen.auth.BattleNetOAuthActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Pluvia" />
+
         <!-- Rockstar / Social Club sign-in (in-app WebView; the page needs a real browser
              because it runs reCAPTCHA Enterprise and adds its own Castle token) -->
         <activity

@@ -732,3 +732,18 @@ General Public License for more details.
 
 The complete license text is `COPYING` in the source tree above, and at
 https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+---
+
+## Battle.net support (libpocketbnet.so and app.gamenative.service.battlenet)
+
+**Component:** `app/src/main/cpp/pocketbnet/` and the Kotlin code that uses it
+**Derived from:** DroidDeck, https://github.com/Droid-Deck/DroidDeck (Battle.net work by
+xXJSONDeruloXx and kayakyakr); its download core is derived from WinNative's wn-steam-client
+**License:** GPL-3.0-or-later (same as this application)
+
+The library also links the Rust crates listed in `app/src/main/cpp/pocketbnet/Cargo.lock`, under
+their own licenses (mostly MIT and Apache-2.0).
+
+PocketRig is not made or endorsed by Blizzard Entertainment. Games are downloaded from Blizzard's
+own servers with the user's own account and are not distributed with PocketRig.

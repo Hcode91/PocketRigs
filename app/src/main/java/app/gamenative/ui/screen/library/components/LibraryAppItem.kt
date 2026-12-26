@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -198,6 +199,7 @@ fun GameSourceIcon(
             GameSource.AMAZON -> rememberVectorPainter(Icons.Filled.Amazon) to "Amazon"
             GameSource.EA -> rememberVectorPainter(Icons.Filled.Ea) to "EA"
             GameSource.UBISOFT -> rememberVectorPainter(Icons.Filled.Ubisoft) to "Ubisoft"
+            GameSource.BATTLENET -> rememberVectorPainter(Icons.Filled.Public) to "Battle.net"
         }
         Icon(painter = painter, contentDescription = description, modifier = Modifier.size(iconSize.dp).alpha(0.7f))
     }

@@ -1,0 +1,25 @@
+[package]
+name = "pocketbnet"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "pocketbnet"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+jni = "0.21"
+libc = "0.2"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "io-util"] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"
