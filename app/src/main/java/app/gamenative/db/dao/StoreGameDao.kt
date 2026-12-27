@@ -8,18 +8,28 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import app.gamenative.data.StoreGame
+import app.gamenative.data.isFromKnownStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 @Dao
 interface StoreGameDao {
+    // Rows of a store this build does not have stay in the table, for a build that does, but are
+    // never handed out: everything that reads a game looks its store up by name.
     @Query("SELECT * FROM store_games ORDER BY title COLLATE NOCASE ASC")
-    fun observeAll(): Flow<List<StoreGame>>
+    fun observeEveryRow(): Flow<List<StoreGame>>
+
+    fun observeAll(): Flow<List<StoreGame>> = observeEveryRow().map { games -> games.filter { it.isFromKnownStore() } }
 
     @Query("SELECT * FROM store_games")
-    suspend fun getAll(): List<StoreGame>
+    suspend fun getEveryRow(): List<StoreGame>
+
+    suspend fun getAll(): List<StoreGame> = getEveryRow().filter { it.isFromKnownStore() }
 
     @Query("SELECT * FROM store_games WHERE app_id = :appId")
-    suspend fun getByAppId(appId: Int): StoreGame?
+    suspend fun getRow(appId: Int): StoreGame?
+
+    suspend fun getByAppId(appId: Int): StoreGame? = getRow(appId)?.takeIf { it.isFromKnownStore() }
 
     @Query("SELECT * FROM store_games WHERE source = :source")
     suspend fun getBySource(source: String): List<StoreGame>

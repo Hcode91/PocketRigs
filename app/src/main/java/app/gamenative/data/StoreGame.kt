@@ -54,6 +54,9 @@ data class StoreGame(
 
 fun StoreGame.gameSource(): GameSource = GameSource.valueOf(source)
 
+/** False for a game saved by another build of the app, for a store that this one does not have. */
+fun StoreGame.isFromKnownStore(): Boolean = GameSource.entries.any { it.name == source }
+
 /** The library/container id, e.g. "EA_12". */
 fun StoreGame.libraryAppId(): String = "${source}_$appId"
 
