@@ -110,6 +110,7 @@ import app.gamenative.data.GyroSettings
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.gamefixes.GameInputCompatibility
 import app.gamenative.inputcontrols.ControlProfileService
+import app.gamenative.inputcontrols.GameControlLayouts
 import app.gamenative.data.LaunchInfo
 import app.gamenative.filedetect.GameFileDetection
 import app.gamenative.data.LibraryItem
@@ -646,7 +647,9 @@ fun XServerScreen(
     }
 
     val container = remember(appId) {
-        ContainerUtils.getContainer(context, appId)
+        ContainerUtils.getContainer(context, appId).also { container ->
+            GameControlLayouts.applyOnFirstLaunch(context, container) { ContainerUtils.resolveGameName(appId) }
+        }
     }
     val launchCancel = remember(appId) { AtomicBoolean(false).also { launchCancelled = it } }
     val ui = remember { XServerScreenState(container, context) }

@@ -471,6 +471,7 @@ fun BindingActionPicker(
     includeKeyboard: Boolean,
     includeGamepad: Boolean,
     allowedBindings: Set<String>? = null,
+    includeMouse: Boolean = false,
     onBindingSelected: (String) -> Unit,
 ) {
     val binding = Binding.fromString(currentBinding)
@@ -483,6 +484,7 @@ fun BindingActionPicker(
             includeKeyboard = includeKeyboard,
             includeGamepad = includeGamepad,
             allowedBindings = allowedBindings,
+            includeMouse = includeMouse,
         ),
         onValueSelected = onBindingSelected,
     )
@@ -493,8 +495,24 @@ private fun buildBindingActionCategories(
     includeKeyboard: Boolean,
     includeGamepad: Boolean,
     allowedBindings: Set<String>?,
+    includeMouse: Boolean,
 ): List<SettingsActionCategory> {
     val categories = mutableListOf<SettingsActionCategory>()
+
+    if (includeMouse) {
+        categories += SettingsActionCategory(
+            header = stringResource(R.string.gesture_header_mouse),
+            actions = bindingActionsOf(
+                allowedBindings,
+                Binding.NONE,
+                Binding.MOUSE_LEFT_BUTTON,
+                Binding.MOUSE_RIGHT_BUTTON,
+                Binding.MOUSE_MIDDLE_BUTTON,
+                Binding.MOUSE_SCROLL_UP,
+                Binding.MOUSE_SCROLL_DOWN,
+            ),
+        )
+    }
 
     if (includeGamepad) {
         categories += SettingsActionCategory(

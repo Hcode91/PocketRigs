@@ -676,6 +676,11 @@
     <string name="outer_ring_sprint_press_mode">Press Sprint Binding</string>
     <string name="outer_ring_sprint_press_mode_subtitle">Tap the sprint input once when entering the sprint ring instead of holding it</string>
     <string name="sprint_binding">Sprint Binding</string>
+    <string name="shooter_section_look_gestures">Look-side gestures</string>
+    <string name="look_gesture_tap">Tap</string>
+    <string name="look_gesture_two_finger_tap">Two-finger tap</string>
+    <string name="look_gesture_swipe_up">Two-finger swipe up</string>
+    <string name="look_gesture_swipe_down">Two-finger swipe down</string>
 
     <!-- Physical Controller Config -->
     <string name="physical_controller_config">Physical Controller Bindings Editor</string>

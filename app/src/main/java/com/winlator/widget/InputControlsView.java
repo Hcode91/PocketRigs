@@ -62,6 +62,7 @@ public class InputControlsView extends View {
     private static final float SHOOTER_SPRINT_RELEASE_MARGIN = 0.05f;
     public static final float DEFAULT_OVERLAY_OPACITY = 0.4f;
     private static final int SEQUENCE_PRESS_MS = 80;
+    private static final float LOOK_SWIPE_STEP_DP = 36f;
     // LX, LY, RX, RY - the leading entries of the axis array processed in processJoystickInput
     private static final int PHYSICAL_STICK_AXIS_COUNT = 4;
     private boolean editMode = false;
@@ -108,6 +109,8 @@ public class InputControlsView extends View {
     private float lookDeadzoneAccumX, lookDeadzoneAccumY;
     private float lookSmoothX, lookSmoothY;
     private ControlElement lookFireElement = null;
+    // Tap and two-finger gestures made by fingers that started on empty look space.
+    private final LookGestureDetector lookGestures;
     // Delays button-originated look/move until the touch becomes an intentional drag.
     private final SparseArray<PendingButtonLook> pendingButtonLooks = new SparseArray<>();
     // General look-through owns one movement-only pointer and quarantines background pointers.
@@ -204,6 +207,8 @@ public class InputControlsView extends View {
             }
         });
         lookThroughTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        lookGestures = new LookGestureDetector(
+                lookThroughTouchSlop, LOOK_SWIPE_STEP_DP * getResources().getDisplayMetrics().density);
         setClickable(true);
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -964,6 +969,7 @@ public class InputControlsView extends View {
     private void releaseAllShooterInputs() {
         releaseShooterJoystick();
         releaseShooterLook();
+        lookGestures.reset();
         releaseRightJoystick();
         releasePendingButtonLook();
         releaseShooterSprint();
@@ -1386,12 +1392,51 @@ public class InputControlsView extends View {
                 handled = startShooterJoystickPointer(pointerId, x, y);
             } else {
                 handled = startRightSideShooterPointer(pointerId, x, y, null);
+                if (hasLookGestures()) {
+                    long now = SystemClock.uptimeMillis();
+                    if (handled && pointerId == lookPointerId) lookGestures.startFirst(pointerId, x, y, now);
+                    else if (!handled) handled = lookGestures.startSecond(pointerId, x, y, now);
+                }
             }
         }
         return handled;
     }
 
+    private boolean hasLookGestures() {
+        return shooterModeConfig != null
+                && (Binding.fromString(shooterModeConfig.getLookTapBinding()) != Binding.NONE
+                || Binding.fromString(shooterModeConfig.getLookTwoFingerTapBinding()) != Binding.NONE
+                || Binding.fromString(shooterModeConfig.getLookSwipeUpBinding()) != Binding.NONE
+                || Binding.fromString(shooterModeConfig.getLookSwipeDownBinding()) != Binding.NONE);
+    }
+
+    private void performLookGesture(LookGestureDetector.Gesture gesture) {
+        if (shooterModeConfig == null) return;
+        String name;
+        switch (gesture) {
+            case TAP: name = shooterModeConfig.getLookTapBinding(); break;
+            case TWO_FINGER_TAP: name = shooterModeConfig.getLookTwoFingerTapBinding(); break;
+            case SWIPE_UP: name = shooterModeConfig.getLookSwipeUpBinding(); break;
+            case SWIPE_DOWN: name = shooterModeConfig.getLookSwipeDownBinding(); break;
+            default: return;
+        }
+        Binding binding = Binding.fromString(name);
+        if (binding == Binding.NONE) return;
+        // A short press, so games that check buttons once per frame still see it.
+        performBindingSequence(BindingCombo.of(binding), 0);
+    }
+
     private boolean handleShooterTouchMovePointer(int pid, float x, float y) {
+        if (pid == lookPointerId || lookGestures.ownsSecond(pid)) {
+            performLookGesture(lookGestures.move(pid, x, y));
+            if (lookGestures.isLookPaused() || lookGestures.ownsSecond(pid)) {
+                if (pid == lookPointerId) {
+                    lookLastX = x;
+                    lookLastY = y;
+                }
+                return true;
+            }
+        }
         if (handlePendingButtonLookMove(pid, x, y)) {
             return true;
         }
@@ -1673,6 +1718,10 @@ public class InputControlsView extends View {
                         }
                         if (pointerId == rightJoystickPointerId) {
                             releaseRightJoystick();
+                            handled = true;
+                        }
+                        if (pointerId == lookPointerId || lookGestures.ownsSecond(pointerId)) {
+                            performLookGesture(lookGestures.release(pointerId, SystemClock.uptimeMillis()));
                             handled = true;
                         }
                         if (pointerId == lookPointerId) {

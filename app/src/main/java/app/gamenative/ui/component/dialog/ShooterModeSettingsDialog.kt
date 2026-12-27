@@ -243,6 +243,24 @@ fun ShooterModeSettingsDialog(
                                     compact = true,
                                 )
                             }
+
+                            SettingsDialogSectionHeader(stringResource(R.string.shooter_section_look_gestures))
+
+                            LookGesturePicker(R.string.look_gesture_tap, config.lookTapBinding) {
+                                config = config.copy(lookTapBinding = it)
+                            }
+
+                            LookGesturePicker(R.string.look_gesture_two_finger_tap, config.lookTwoFingerTapBinding) {
+                                config = config.copy(lookTwoFingerTapBinding = it)
+                            }
+
+                            LookGesturePicker(R.string.look_gesture_swipe_up, config.lookSwipeUpBinding) {
+                                config = config.copy(lookSwipeUpBinding = it)
+                            }
+
+                            LookGesturePicker(R.string.look_gesture_swipe_down, config.lookSwipeDownBinding) {
+                                config = config.copy(lookSwipeDownBinding = it)
+                            }
                         }
 
                         SettingsDialogSectionHeader(stringResource(R.string.shooter_section_joysticks))
@@ -375,6 +393,18 @@ fun ShooterModeSettingsDialog(
             }
         }
     }
+}
+
+@Composable
+private fun LookGesturePicker(titleRes: Int, binding: String, onBindingSelected: (String) -> Unit) {
+    BindingActionPicker(
+        rowLabel = stringResource(titleRes),
+        currentBinding = binding,
+        includeKeyboard = true,
+        includeGamepad = true,
+        includeMouse = true,
+        onBindingSelected = onBindingSelected,
+    )
 }
 
 @Composable

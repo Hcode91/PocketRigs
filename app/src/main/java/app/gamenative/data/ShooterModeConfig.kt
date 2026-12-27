@@ -37,6 +37,11 @@ data class ShooterModeConfig(
     val outerRingSprintThreshold: Float = 0.85f,
     val outerRingSprintPressMode: Boolean = false,
     val sprintBinding: String = SPRINT_BINDING_SHIFT,
+    // Touch gestures on the look side of the screen (mouse look only). NONE turns one off.
+    val lookTapBinding: String = GESTURE_NONE,
+    val lookTwoFingerTapBinding: String = GESTURE_NONE,
+    val lookSwipeUpBinding: String = GESTURE_NONE,
+    val lookSwipeDownBinding: String = GESTURE_NONE,
 ) {
     fun toJson(): String {
         return JSONObject().apply {
@@ -72,6 +77,10 @@ data class ShooterModeConfig(
             put(KEY_OUTER_RING_SPRINT_THRESHOLD, outerRingSprintThreshold.toDouble())
             put(KEY_OUTER_RING_SPRINT_PRESS_MODE, outerRingSprintPressMode)
             put(KEY_SPRINT_BINDING, sprintBinding)
+            put(KEY_LOOK_TAP, lookTapBinding)
+            put(KEY_LOOK_TWO_FINGER_TAP, lookTwoFingerTapBinding)
+            put(KEY_LOOK_SWIPE_UP, lookSwipeUpBinding)
+            put(KEY_LOOK_SWIPE_DOWN, lookSwipeDownBinding)
         }.toString()
     }
 
@@ -87,6 +96,7 @@ data class ShooterModeConfig(
         const val JOYSTICK_FLOATING = "floating"
 
         const val SPRINT_BINDING_SHIFT = "KEY_SHIFT_L"
+        const val GESTURE_NONE = "NONE"
 
         const val DEFAULT_BUTTON_DRAG_THRESHOLD = 12
         const val DEFAULT_ANALOG_STICK_DEADZONE = 0.01f
@@ -146,6 +156,10 @@ data class ShooterModeConfig(
         private const val KEY_OUTER_RING_SPRINT_THRESHOLD = "outerRingSprintThreshold"
         private const val KEY_OUTER_RING_SPRINT_PRESS_MODE = "outerRingSprintPressMode"
         private const val KEY_SPRINT_BINDING = "sprintBinding"
+        private const val KEY_LOOK_TAP = "lookTapBinding"
+        private const val KEY_LOOK_TWO_FINGER_TAP = "lookTwoFingerTapBinding"
+        private const val KEY_LOOK_SWIPE_UP = "lookSwipeUpBinding"
+        private const val KEY_LOOK_SWIPE_DOWN = "lookSwipeDownBinding"
 
         @JvmStatic
         fun fromJson(json: String?): ShooterModeConfig {
@@ -266,6 +280,10 @@ data class ShooterModeConfig(
                     sprintBinding = normalizeSprintBinding(
                         obj.optString(KEY_SPRINT_BINDING, SPRINT_BINDING_SHIFT),
                     ),
+                    lookTapBinding = normalizeGestureBinding(obj.optString(KEY_LOOK_TAP, GESTURE_NONE)),
+                    lookTwoFingerTapBinding = normalizeGestureBinding(obj.optString(KEY_LOOK_TWO_FINGER_TAP, GESTURE_NONE)),
+                    lookSwipeUpBinding = normalizeGestureBinding(obj.optString(KEY_LOOK_SWIPE_UP, GESTURE_NONE)),
+                    lookSwipeDownBinding = normalizeGestureBinding(obj.optString(KEY_LOOK_SWIPE_DOWN, GESTURE_NONE)),
                 )
             } catch (_: Exception) {
                 ShooterModeConfig()
@@ -291,6 +309,12 @@ data class ShooterModeConfig(
             } else {
                 SPRINT_BINDING_SHIFT
             }
+        }
+
+        private fun normalizeGestureBinding(value: String): String {
+            val binding = Binding.fromString(value)
+            val pressable = binding.isKeyboard || binding.isSprintGamepadBinding() || binding.pointerButton != null
+            return if (pressable) binding.name else GESTURE_NONE
         }
 
         private fun Binding.isSprintGamepadBinding(): Boolean {

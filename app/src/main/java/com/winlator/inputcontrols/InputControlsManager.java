@@ -19,11 +19,13 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.CRC32;
 
 public class InputControlsManager {
     public static final int MAX_PROFILE_NAME_LENGTH = 80;
@@ -31,6 +33,8 @@ public class InputControlsManager {
     private static final Pattern PROFILE_FILE_PATTERN = Pattern.compile("controls-(\\d+)\\.icp");
     private static final Object PROFILE_ID_LOCK = new Object();
     private static final Set<String> RESERVED_PROFILE_PATHS = new HashSet<>();
+
+    private static volatile String assetFingerprint;
 
     private final Context context;
     private ArrayList<ControlsProfile> profiles;
@@ -67,6 +71,28 @@ public class InputControlsManager {
         return new ArrayList<>(profiles);
     }
 
+    /** Changes with the bundled profiles, so builds that share a version code still install new ones. */
+    private String getAssetFingerprint() {
+        if (assetFingerprint != null) return assetFingerprint;
+        try {
+            CRC32 crc = new CRC32();
+            String[] assetFiles = context.getAssets().list("inputcontrols/profiles");
+            if (assetFiles != null) {
+                Arrays.sort(assetFiles);
+                for (String assetFile : assetFiles) {
+                    crc.update(assetFile.getBytes(StandardCharsets.UTF_8));
+                    String content = FileUtils.readString(context, "inputcontrols/profiles/"+assetFile);
+                    if (content != null) crc.update(content.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            assetFingerprint = Long.toHexString(crc.getValue());
+            return assetFingerprint;
+        }
+        catch (IOException e) {
+            return "0";
+        }
+    }
+
     private void copyAssetProfilesIfNeeded() {
         File profilesDir = InputControlsManager.getProfilesDir(context);
         File[] files = profilesDir.listFiles();
@@ -85,7 +111,7 @@ public class InputControlsManager {
         }
 
         PrefManager.init(context);
-        String newVersion = String.valueOf(AppUtils.getVersionCode(context));
+        String newVersion = AppUtils.getVersionCode(context) + ":" + getAssetFingerprint();
         String oldVersion = PrefManager.getString("inputcontrols_app_version", "0");
         if (oldVersion.equals(newVersion)) return;
         PrefManager.putString("inputcontrols_app_version", newVersion);

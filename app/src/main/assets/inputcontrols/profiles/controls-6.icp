@@ -1,0 +1,305 @@
+{
+  "id": 6,
+  "name": "BioShock (2007)",
+  "cursorSpeed": 1,
+  "schemaVersion": 1,
+  "includedSections": [
+    "onScreen",
+    "touchscreen",
+    "shooter"
+  ],
+  "elements": [
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "MOUSE_LEFT_BUTTON",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1.3,
+      "x": 0.875,
+      "y": 0.6175,
+      "toggleSwitch": false,
+      "text": "FIRE",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "MOUSE_RIGHT_BUTTON",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.958,
+      "y": 0.5417,
+      "toggleSwitch": false,
+      "text": "SWAP",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "KEY_SPACE",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.958,
+      "y": 0.715,
+      "toggleSwitch": false,
+      "text": "JUMP",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "KEY_C",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.958,
+      "y": 0.8883,
+      "toggleSwitch": false,
+      "text": "CROUCH",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "KEY_E",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1.1,
+      "x": 0.88,
+      "y": 0.8125,
+      "toggleSwitch": false,
+      "text": "USE",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "KEY_R",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.795,
+      "y": 0.715,
+      "toggleSwitch": false,
+      "text": "RELOAD",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "KEY_F",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.795,
+      "y": 0.5417,
+      "toggleSwitch": false,
+      "text": "HEAL",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "KEY_V",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 0.9,
+      "x": 0.805,
+      "y": 0.8883,
+      "toggleSwitch": false,
+      "text": "HACK",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "KEY_Z",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.958,
+      "y": 0.3683,
+      "toggleSwitch": false,
+      "text": "ZOOM",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "bindings": [
+        "KEY_Q",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 0.9,
+      "x": 0.875,
+      "y": 0.4442,
+      "toggleSwitch": false,
+      "text": "AMMO",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "ROUND_RECT",
+      "bindings": [
+        "KEY_ESC",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.953,
+      "y": 0.065,
+      "toggleSwitch": false,
+      "text": "MENU",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "ROUND_RECT",
+      "bindings": [
+        "KEY_M",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.865,
+      "y": 0.065,
+      "toggleSwitch": false,
+      "text": "MAP",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "ROUND_RECT",
+      "bindings": [
+        "KEY_T",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.777,
+      "y": 0.065,
+      "toggleSwitch": false,
+      "text": "DIARY",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "ROUND_RECT",
+      "bindings": [
+        "KEY_SHIFT_L",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.047,
+      "y": 0.065,
+      "toggleSwitch": false,
+      "text": "WEAPONS",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "ROUND_RECT",
+      "bindings": [
+        "KEY_F8",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.135,
+      "y": 0.065,
+      "toggleSwitch": false,
+      "text": "SAVE",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "ROUND_RECT",
+      "bindings": [
+        "KEY_H",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.047,
+      "y": 0.1842,
+      "toggleSwitch": false,
+      "text": "HARVEST",
+      "iconId": 0
+    },
+    {
+      "type": "BUTTON",
+      "shape": "ROUND_RECT",
+      "bindings": [
+        "KEY_L",
+        "NONE",
+        "NONE",
+        "NONE"
+      ],
+      "scale": 1,
+      "x": 0.135,
+      "y": 0.1842,
+      "toggleSwitch": false,
+      "text": "RESCUE",
+      "iconId": 0
+    }
+  ],
+  "touchscreenSettings": {
+    "enabled": false,
+    "gestures": {}
+  },
+  "shooterSettings": {
+    "enabled": true,
+    "config": {
+      "movementType": "wasd",
+      "lookType": "mouse",
+      "lookSensitivityX": 1.5,
+      "lookSensitivityY": 1.5,
+      "movementJoystickBehavior": "floating",
+      "movementZoneSplit": 0.45,
+      "showRuntimeToggle": true,
+      "lookTapBinding": "MOUSE_LEFT_BUTTON",
+      "lookTwoFingerTapBinding": "MOUSE_RIGHT_BUTTON",
+      "lookSwipeUpBinding": "MOUSE_SCROLL_UP",
+      "lookSwipeDownBinding": "MOUSE_SCROLL_DOWN"
+    }
+  }
+}
